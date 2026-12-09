@@ -48,12 +48,8 @@ public final class VoteService implements VoteSink {
             return;
         }
         String source = VoteInput.site(site);
-        if (fromVotifier) {
-            if (source.equalsIgnoreCase(config.site().host())) {
-                store.markVotifierVote(player);
-            }
-        } else if (source.equalsIgnoreCase(config.site().host())
-                && store.votifierHandled(player, castAt, VoteStore.SAME_VOTE)) {
+        if (source.equalsIgnoreCase(config.site().host()) && !store.firstSiteDelivery(player, fromVotifier, castAt)) {
+            platform.info("Vote for " + player + " from " + source + ": already rewarded the other way, skipped.");
             return;
         }
         handleVote(player, source);

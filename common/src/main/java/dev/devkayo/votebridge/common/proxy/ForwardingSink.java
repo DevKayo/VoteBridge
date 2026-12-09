@@ -62,10 +62,8 @@ public final class ForwardingSink implements VoteSink {
         }
         String source = VoteInput.site(site);
         PluginConfig settings = config.get();
-        if (fromVotifier && source.equalsIgnoreCase(settings.site().host())) {
-            store.markVotifierVote(player);
-        } else if (!fromVotifier && source.equalsIgnoreCase(settings.site().host())
-                && store.votifierHandled(player, castAt, VoteStore.SAME_VOTE)) {
+        if (source.equalsIgnoreCase(settings.site().host()) && !store.firstSiteDelivery(player, fromVotifier, castAt)) {
+            platform.info("Vote for " + player + " from " + source + ": already rewarded the other way, skipped.");
             return;
         }
         String vote = "Vote for " + player + " from " + source;

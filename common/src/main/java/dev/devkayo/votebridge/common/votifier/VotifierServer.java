@@ -32,6 +32,7 @@ import javax.crypto.spec.SecretKeySpec;
 import dev.devkayo.votebridge.common.Debug;
 import dev.devkayo.votebridge.common.OncePer;
 import dev.devkayo.votebridge.common.Platform;
+import dev.devkayo.votebridge.common.VoteInput;
 import dev.devkayo.votebridge.common.VoteSink;
 import dev.devkayo.votebridge.common.config.VotifierSettings;
 
@@ -308,7 +309,9 @@ public final class VotifierServer implements AutoCloseable {
             return;
         }
 
-        deliver(username.trim(), Json.text(vote, "serviceName"), "Votifier v2");
+        long stamp = Json.number(vote, "timestamp", -1);
+        String timestamp = stamp >= 0 ? Long.toString(stamp) : Json.text(vote, "timestamp");
+        deliver(username.trim(), Json.text(vote, "serviceName"), "Votifier v2", timestamp);
         out.write(OK.getBytes(StandardCharsets.UTF_8));
         out.flush();
     }
@@ -348,7 +351,7 @@ public final class VotifierServer implements AutoCloseable {
             drop(replayed, remote, "the v1 block repeats one that was already counted", "");
             return;
         }
-        deliver(parts[2].trim(), parts[1], "Votifier v1");
+        deliver(parts[2].trim(), parts[1], "Votifier v1", parts.length > 4 ? parts[4] : null);
     }
 
     private void drop(Rejections kind, String remote, String reason, String hint) {
@@ -360,14 +363,15 @@ public final class VotifierServer implements AutoCloseable {
         }
     }
 
-    private void deliver(String username, String service, String path) {
+    private void deliver(String username, String service, String path, String timestamp) {
         String source = service == null || service.isBlank() ? "unknown" : service.trim();
         Debug.vote(platform, debug, path, username, source);
         VoteSink target = sink.get();
         if (target == null) {
             return;
         }
-        platform.sync(() -> target.accept(username, source, true, Instant.now()));
+        Instant castAt = VoteInput.castAt(timestamp, Instant.now());
+        platform.sync(() -> target.accept(username, source, true, castAt));
     }
 
     // The HMAC covers the payload string exactly as received; re-serialising it would not match.

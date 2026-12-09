@@ -3,6 +3,7 @@ package dev.devkayo.votebridge.proxy.bungee;
 import com.vexsoftware.votifier.bungee.events.VotifierEvent;
 import com.vexsoftware.votifier.model.Vote;
 import java.time.Instant;
+import dev.devkayo.votebridge.common.VoteInput;
 import net.md_5.bungee.api.plugin.Listener;
 import net.md_5.bungee.event.EventHandler;
 import dev.devkayo.votebridge.proxy.ProxyRuntime;
@@ -29,6 +30,6 @@ final class BungeeVotifierListener implements Listener {
         if (player == null || player.isBlank()) {
             return;
         }
-        runtime.sink().accept(player.trim(), vote.getServiceName(), true, Instant.now());
+        runtime.sink().accept(player.trim(), vote.getServiceName(), true, VoteInput.castAt(vote.getTimeStamp(), Instant.now()));
     }
 }

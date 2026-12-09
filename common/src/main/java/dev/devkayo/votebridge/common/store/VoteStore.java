@@ -98,13 +98,8 @@ public final class VoteStore {
                 player.month = entry.integer("month", 0);
                 player.monthKey = entry.string("month-key", currentMonth());
                 player.queue.addAll(entry.strings("queue"));
-                for (String stamp : entry.strings("votifier-at")) {
-                    try {
-                        player.votifierAt.add(Long.parseLong(stamp));
-                    } catch (NumberFormatException ignored) {
-                        // skip corrupted timestamps
-                    }
-                }
+                readStamps(entry.strings("votifier-at"), player.votifierAt);
+                readStamps(entry.strings("polled-at"), player.polledAt);
                 players.put(key(name), player);
             }
             Section handled = root.section("handled-votes");
@@ -151,6 +146,9 @@ public final class VoteStore {
             List<String> stamps = new ArrayList<>();
             player.votifierAt.forEach(stamp -> stamps.add(Long.toString(stamp)));
             entry.put("votifier-at", stamps);
+            List<String> polled = new ArrayList<>();
+            player.polledAt.forEach(stamp -> polled.add(Long.toString(stamp)));
+            entry.put("polled-at", polled);
             playerMap.put(name, entry);
         });
         root.put("players", playerMap);
@@ -250,6 +248,45 @@ public final class VoteStore {
                 .anyMatch(stamp -> stamp - cast <= ahead && cast - stamp <= CLOCK_SLACK.toMillis());
     }
 
+    /**
+     * A vote from the configured site can arrive twice: over Votifier and through
+     * the site API. Returns true for the first of the two and records it, false
+     * when the other path already handled the same vote.
+     */
+    public synchronized boolean firstSiteDelivery(String name, boolean fromVotifier, Instant castAt) {
+        if (fromVotifier) {
+            if (polledHandled(name, castAt)) {
+                return false;
+            }
+            markVotifierVote(name);
+            return true;
+        }
+        if (votifierHandled(name, castAt, SAME_VOTE)) {
+            return false;
+        }
+        markPolledVote(name, castAt);
+        return true;
+    }
+
+    public synchronized void markPolledVote(String name, Instant castAt) {
+        player(name).polledAt.add(castAt.toEpochMilli());
+        dirty.set(true);
+    }
+
+    /**
+     * True when a vote cast at {@code castAt} was already rewarded through the
+     * site API. The site sends the cast time in the Votifier timestamp, so a
+     * late Votifier delivery of the same vote matches it.
+     */
+    public synchronized boolean polledHandled(String name, Instant castAt) {
+        Player player = players.get(key(name));
+        if (player == null) {
+            return false;
+        }
+        long cast = castAt.toEpochMilli();
+        return player.polledAt.stream().anyMatch(stamp -> Math.abs(stamp - cast) <= CLOCK_SLACK.toMillis());
+    }
+
     /** True the first time a vote id is seen. */
     public synchronized boolean markHandled(String voteId) {
         if (handledVotes.containsKey(voteId)) {
@@ -286,7 +323,10 @@ public final class VoteStore {
     private void prune() {
         long cutoff = clock.millis() - HISTORY.toMillis();
         handledVotes.values().removeIf(stamp -> stamp < cutoff);
-        players.values().forEach(player -> player.votifierAt.removeIf(stamp -> stamp < cutoff));
+        players.values().forEach(player -> {
+            player.votifierAt.removeIf(stamp -> stamp < cutoff);
+            player.polledAt.removeIf(stamp -> stamp < cutoff);
+        });
     }
 
     private String currentMonth() {
@@ -303,5 +343,17 @@ public final class VoteStore {
         String monthKey = "";
         final List<String> queue = new ArrayList<>();
         final List<Long> votifierAt = new ArrayList<>();
+        /** Cast times of votes rewarded through the site API. */
+        final List<Long> polledAt = new ArrayList<>();
+    }
+
+    private static void readStamps(List<String> raw, List<Long> into) {
+        for (String stamp : raw) {
+            try {
+                into.add(Long.parseLong(stamp));
+            } catch (NumberFormatException ignored) {
+                // skip corrupted timestamps
+            }
+        }
     }
 }

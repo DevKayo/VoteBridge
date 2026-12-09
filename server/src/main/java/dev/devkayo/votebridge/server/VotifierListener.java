@@ -3,6 +3,7 @@ package dev.devkayo.votebridge.server;
 import com.vexsoftware.votifier.model.Vote;
 import com.vexsoftware.votifier.model.VotifierEvent;
 import java.time.Instant;
+import dev.devkayo.votebridge.common.VoteInput;
 import dev.devkayo.votebridge.common.VoteService;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -32,6 +33,6 @@ final class VotifierListener implements Listener {
         if (player == null || player.isBlank()) {
             return;
         }
-        service.accept(player.trim(), vote.getServiceName(), true, Instant.now());
+        service.accept(player.trim(), vote.getServiceName(), true, VoteInput.castAt(vote.getTimeStamp(), Instant.now()));
     }
 }

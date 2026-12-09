@@ -183,6 +183,45 @@ class VoteServiceTest {
     }
 
     @Test
+    void rewardsASiteVoteOnceWhenTheApiWasFaster(@TempDir Path folder) {
+        Fixture fixture = fixture(folder,
+                config(Milestones.disabled(), VoteParty.disabled(), OfflineSettings.defaults()));
+        fixture.platform().online.add("Notch");
+        Instant cast = Instant.now().minusSeconds(900);
+
+        fixture.service().accept("Notch", "minecraftvote.net", false, cast);
+        fixture.service().accept("Notch", "minecraftvote.net", true, cast.plusMillis(400));
+
+        assertEquals(List.of("give Notch diamond 2"), fixture.platform().commands);
+        assertEquals(1, fixture.service().votes("Notch").total());
+    }
+
+    @Test
+    void rewardsASiteVoteOnceWhenVotifierWasFaster(@TempDir Path folder) {
+        Fixture fixture = fixture(folder,
+                config(Milestones.disabled(), VoteParty.disabled(), OfflineSettings.defaults()));
+        fixture.platform().online.add("Notch");
+        Instant cast = Instant.now();
+
+        fixture.service().accept("Notch", "minecraftvote.net", true, cast);
+        fixture.service().accept("Notch", "minecraftvote.net", false, cast.minusSeconds(1));
+
+        assertEquals(List.of("give Notch diamond 2"), fixture.platform().commands);
+    }
+
+    @Test
+    void rewardsTheNextDaysVoteAgain(@TempDir Path folder) {
+        Fixture fixture = fixture(folder,
+                config(Milestones.disabled(), VoteParty.disabled(), OfflineSettings.defaults()));
+        fixture.platform().online.add("Notch");
+
+        fixture.service().accept("Notch", "minecraftvote.net", false, Instant.now().minus(Duration.ofDays(1)));
+        fixture.service().accept("Notch", "minecraftvote.net", true, Instant.now());
+
+        assertEquals(2, fixture.platform().commands.size(), fixture.platform().commands.toString());
+    }
+
+    @Test
     void doesNotRememberVotesFromOtherSites(@TempDir Path folder) {
         Fixture fixture = fixture(folder,
                 config(Milestones.disabled(), VoteParty.disabled(), OfflineSettings.defaults()));

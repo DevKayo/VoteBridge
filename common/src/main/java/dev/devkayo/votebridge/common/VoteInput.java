@@ -1,5 +1,8 @@
 package dev.devkayo.votebridge.common;
 
+import java.time.Duration;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.regex.Pattern;
 
 /** Validates the player and site names a vote site sends; both end up in console commands. */
@@ -15,6 +18,36 @@ public final class VoteInput {
     private static final OncePer REJECTED = new OncePer(60_000L);
 
     private VoteInput() {
+    }
+
+    private static final Duration CAST_PAST = Duration.ofDays(2);
+    private static final Duration CAST_FUTURE = Duration.ofMinutes(10);
+
+    /**
+     * When the vote was cast, read from the timestamp a vote site sends: epoch
+     * milliseconds, epoch seconds or ISO-8601. Anything missing, unreadable or
+     * implausibly far from {@code now} gives {@code now}.
+     */
+    public static Instant castAt(String raw, Instant now) {
+        if (raw == null || raw.isBlank()) {
+            return now;
+        }
+        String value = raw.trim();
+        Instant parsed;
+        try {
+            if (value.chars().allMatch(Character::isDigit) && value.length() <= 15) {
+                long number = Long.parseLong(value);
+                parsed = number >= 100_000_000_000L ? Instant.ofEpochMilli(number) : Instant.ofEpochSecond(number);
+            } else {
+                parsed = Instant.parse(value);
+            }
+        } catch (NumberFormatException | DateTimeParseException broken) {
+            return now;
+        }
+        if (parsed.isBefore(now.minus(CAST_PAST)) || parsed.isAfter(now.plus(CAST_FUTURE))) {
+            return now;
+        }
+        return parsed;
     }
 
     public static boolean validPlayer(String player) {
