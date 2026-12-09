@@ -66,7 +66,7 @@ class StartupTest {
         assertTrue(Startup.serverRole(channel, "").contains("NOT accepted"));
 
         assertTrue(Startup.proxyRole(ExecuteMode.SERVER, channel, "a-secret")
-                .contains("forwarding every vote"));
+                .contains("forwarding it to the backend"));
         assertTrue(Startup.proxyRole(ExecuteMode.SERVER, channel, "a-secret").contains(channel));
         assertTrue(Startup.proxyRole(ExecuteMode.SERVER, channel, "")
                 .contains("nothing is forwarded"));

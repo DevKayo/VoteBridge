@@ -1,16 +1,22 @@
 package dev.devkayo.votebridge.common;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import dev.devkayo.votebridge.common.config.Broadcasts;
 import dev.devkayo.votebridge.common.config.Milestones;
 import dev.devkayo.votebridge.common.config.OfflineSettings;
 import dev.devkayo.votebridge.common.config.PluginConfig;
 import dev.devkayo.votebridge.common.config.Reward;
 import dev.devkayo.votebridge.common.config.VoteParty;
 import dev.devkayo.votebridge.common.reward.RewardEngine;
+import dev.devkayo.votebridge.common.store.NetworkCount;
+import dev.devkayo.votebridge.common.store.NetworkSync;
 import dev.devkayo.votebridge.common.store.PlayerVotes;
+import dev.devkayo.votebridge.common.store.QueuedVote;
 import dev.devkayo.votebridge.common.store.VoteCounts;
 import dev.devkayo.votebridge.common.store.VoteStore;
 
@@ -20,13 +26,20 @@ public final class VoteService implements VoteSink {
     private final Platform platform;
     private final VoteStore store;
     private final RewardEngine engine;
+    private final Clock clock;
+    private final Map<String, Long> lastBroadcast = new HashMap<>();
     private volatile PluginConfig config;
 
     public VoteService(Platform platform, VoteStore store, RewardEngine engine, PluginConfig config) {
+        this(platform, store, engine, config, Clock.systemUTC());
+    }
+
+    public VoteService(Platform platform, VoteStore store, RewardEngine engine, PluginConfig config, Clock clock) {
         this.platform = platform;
         this.store = store;
         this.engine = engine;
         this.config = config;
+        this.clock = clock;
     }
 
     public PluginConfig config() {
@@ -52,18 +65,38 @@ public final class VoteService implements VoteSink {
             platform.info("Vote for " + player + " from " + source + ": already rewarded the other way, skipped.");
             return;
         }
-        handleVote(player, source);
+        store.recordVote(player, source, castAt);
+        handleVote(player, source, castAt, null);
     }
 
-    private void handleVote(String player, String site) {
+    /** The proxy already checked the vote and gave it its numbers; they replace the local counting. */
+    @Override
+    public PlayerVotes acceptForwarded(String player, String site, Instant castAt, NetworkCount count) {
+        if (!VoteInput.validPlayer(player)) {
+            VoteInput.reportRejected(platform, player, site);
+            return PlayerVotes.NONE;
+        }
+        String source = VoteInput.site(site);
+        store.recordVote(player, source, castAt);
+        handleVote(player, source, castAt, count);
+        return store.votes(player);
+    }
+
+    @Override
+    public void applySync(NetworkSync sync) {
+        store.applySync(sync);
+    }
+
+    private void handleVote(String player, String site, Instant castAt, NetworkCount count) {
         String vote = "Vote for " + player + " from " + site;
         if (platform.isOnline(player)) {
             platform.info(vote + ": reward handed out.");
-            award(player, site, true);
+            award(player, site, true, count);
             return;
         }
         OfflineSettings offline = config.offline();
-        if (offline.queue() && store.enqueue(player, site, offline.maxPerPlayer())) {
+        if (offline.queue()
+                && store.enqueue(player, new QueuedVote(site, castAt.toEpochMilli(), count), offline.maxPerPlayer())) {
             platform.info(vote + ": player offline, the reward waits for the next join.");
             return;
         }
@@ -73,16 +106,25 @@ public final class VoteService implements VoteSink {
         } else {
             platform.info(vote + ": player offline and offline.queue is off, the vote counts without a reward.");
         }
-        award(player, site, false);
+        award(player, site, false, count);
     }
 
     @Override
     public int claim(String player) {
-        List<String> queued = store.drainQueue(player);
-        for (String site : queued) {
-            award(player, site, true);
+        List<QueuedVote> queued = store.drainQueuedVotes(player);
+        for (QueuedVote vote : queued) {
+            award(player, vote.site(), true, vote.count());
         }
         return queued.size();
+    }
+
+    /** Votes towards the next vote party; on a network the proxy's sequence decides. */
+    public int partyVotes() {
+        long sequence = store.networkVotes();
+        if (sequence < 0) {
+            return store.partyVotes();
+        }
+        return (int) (sequence % config.voteParty().votesNeeded());
     }
 
     public PlayerVotes votes(String player) {
@@ -101,25 +143,68 @@ public final class VoteService implements VoteSink {
         return config.shownVoteLinks();
     }
 
-    // With deliver false the vote is counted but the player gets no reward.
-    private void award(String player, String site, boolean deliver) {
+    // With deliver false the vote is counted but the player gets no reward. A count from the
+    // proxy replaces local counting, so totals and milestones agree on every backend.
+    private void award(String player, String site, boolean deliver, NetworkCount count) {
         Milestones milestones = config.milestones();
-        VoteCounts counts = store.addVote(player, milestones.period());
+        VoteCounts counts = count == null
+                ? store.addVote(player, milestones.period())
+                : store.applyNetworkCount(player, count, milestones.period());
         Map<String, String> values = values(player, site, counts);
         String prefix = config.messages().prefix();
 
         if (deliver) {
-            engine.give(player, site, withFallbackMessage(config.rewardFor(site)), values, prefix);
+            boolean announce = broadcastAllowed(player);
+            engine.give(player, site, withFallbackMessage(config.rewardFor(site)), values, prefix, announce);
+
+            for (Map.Entry<String, Reward> bonus : config.permissionBonus().entrySet()) {
+                if (platform.hasPermission(player, bonus.getKey())) {
+                    engine.give(player, site, bonus.getValue(), values, prefix, announce);
+                }
+            }
 
             for (Map.Entry<Integer, Reward> step
                     : milestones.crossed(counts.before(), counts.after()).entrySet()) {
                 Map<String, String> stepValues = new HashMap<>(values);
                 stepValues.put("count", String.valueOf(step.getKey()));
-                engine.give(player, site, step.getValue(), stepValues, prefix);
+                engine.give(player, site, step.getValue(), stepValues, prefix, config.broadcasts().enabled());
+            }
+
+            Reward streakStep = counts.streakGrew() ? config.streaks().reached(counts.streak()) : null;
+            if (streakStep != null) {
+                Map<String, String> stepValues = new HashMap<>(values);
+                stepValues.put("count", String.valueOf(counts.streak()));
+                engine.give(player, site, streakStep, stepValues, prefix, config.broadcasts().enabled());
             }
         }
 
-        party(player, site, values);
+        party(player, site, values, count);
+    }
+
+    /**
+     * Vote broadcasts can be switched off, and after one broadcast the same
+     * player's further votes stay quiet for the cooldown, so a player voting on
+     * five sites in a row is announced once.
+     */
+    private boolean broadcastAllowed(String player) {
+        Broadcasts broadcasts = config.broadcasts();
+        if (!broadcasts.enabled()) {
+            return false;
+        }
+        long cooldown = broadcasts.cooldownSeconds() * 1000L;
+        if (cooldown == 0) {
+            return true;
+        }
+        long now = clock.millis();
+        String key = player.toLowerCase(Locale.ROOT);
+        synchronized (lastBroadcast) {
+            lastBroadcast.values().removeIf(at -> now - at >= cooldown);
+            if (lastBroadcast.containsKey(key)) {
+                return false;
+            }
+            lastBroadcast.put(key, now);
+            return true;
+        }
     }
 
     private Reward withFallbackMessage(Reward reward) {
@@ -129,22 +214,27 @@ public final class VoteService implements VoteSink {
         String thanks = config.messages().raw("thanks");
         return thanks.isEmpty()
                 ? reward
-                : new Reward(reward.commands(), thanks, reward.broadcast(), reward.sound());
+                : reward.withMessage(thanks);
     }
 
-    private void party(String player, String site, Map<String, String> values) {
+    // On a network every vote has its own place in the proxy's sequence, so exactly one backend
+    // sees the vote that completes the party, as long as all use the same votes-needed.
+    private void party(String player, String site, Map<String, String> values, NetworkCount count) {
         VoteParty voteParty = config.voteParty();
         if (!voteParty.enabled()) {
             return;
         }
-        int missing = store.addPartyVote(voteParty.votesNeeded());
+        int needed = voteParty.votesNeeded();
+        int missing = count == null
+                ? store.addPartyVote(needed)
+                : (int) ((needed - count.sequence() % needed) % needed);
         Map<String, String> partyValues = new HashMap<>(values);
         partyValues.put("needed", String.valueOf(missing));
         if (missing == 0) {
             Reward started = new Reward(
                     voteParty.commands(), "", config.messages().raw("party-started"), "");
             engine.give(player, site, started, partyValues, config.messages().prefix());
-        } else if (!voteParty.broadcast().isEmpty()) {
+        } else if (!voteParty.broadcast().isEmpty() && config.broadcasts().enabled()) {
             String text = Text.render(voteParty.broadcast(), partyValues);
             platform.sync(() -> platform.broadcast(text));
         }
@@ -156,6 +246,7 @@ public final class VoteService implements VoteSink {
         values.put("site", site);
         values.put("votes", String.valueOf(counts.total()));
         values.put("votes_month", String.valueOf(counts.month()));
+        values.put("streak", String.valueOf(counts.streak()));
         values.put("count", "1");
         values.put("needed", "0");
         values.put("prefix", config.messages().prefix());

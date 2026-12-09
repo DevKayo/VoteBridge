@@ -38,7 +38,7 @@ final class BungeeVoteCommand extends Command {
 
     private void claim(CommandSender sender) {
         if (!(sender instanceof ProxiedPlayer player)) {
-            BungeeChat.send(sender, runtime.message("console-only"));
+            BungeeChat.send(sender, runtime.message("players-only"));
             return;
         }
         int count = runtime.sink().claim(player.getName());

@@ -37,6 +37,8 @@ public final class ProxyRuntime {
     private static final String CONFIG_FILE = "config.yml";
     private static final long FLUSH_SECONDS = 30L;
     private static final long SWEEP_SECONDS = 5L;
+    /** The menu shows at most ten top voters. */
+    private static final int SYNC_TOP = 10;
 
     private final Platform platform;
     private final Path folder;
@@ -52,6 +54,8 @@ public final class ProxyRuntime {
     private Platform.Cancellable poller;
     private Platform.Cancellable flusher;
     private Platform.Cancellable sweeper;
+    private Runnable modeListener = () -> {
+    };
 
     public ProxyRuntime(Platform platform, Path folder, String version, ForwardSender sender,
             boolean nuVotifierUsable) {
@@ -123,7 +127,22 @@ public final class ProxyRuntime {
         startPoller();
         startSiteIntro();
         logSummary();
+        modeListener.run();
         return true;
+    }
+
+    /** Runs after every reload, when the answer of {@link #ownsVoteCommand()} may have changed. */
+    public void onModeChange(Runnable listener) {
+        this.modeListener = listener;
+    }
+
+    /**
+     * Whether {@code /vote} belongs on the proxy. While votes are forwarded the
+     * backends hand out the rewards and show the vote menu, so the proxy leaves
+     * the command alone and it reaches the backend the player is on.
+     */
+    public boolean ownsVoteCommand() {
+        return !(sink instanceof ForwardingSink);
     }
 
     public PluginConfig config() {
@@ -167,6 +186,22 @@ public final class ProxyRuntime {
 
     public int queued(String player) {
         return store == null ? 0 : store.queueSize(player);
+    }
+
+    /**
+     * Called once the player's connection to a backend exists: sends the
+     * proxy's vote numbers there, then the votes that waited on the proxy.
+     * Returns the message for the player, empty if there is none.
+     */
+    public String joinedBackend(String player) {
+        if (!(sink instanceof ForwardingSink forwarding)) {
+            return queued(player) == 0 ? "" : claimedMessage(sink.claim(player));
+        }
+        forwarding.sync(player, SYNC_TOP);
+        if (queued(player) > 0) {
+            forwarding.claim(player);
+        }
+        return "";
     }
 
     public String message(String key, Map<String, String> values) {
@@ -235,7 +270,8 @@ public final class ProxyRuntime {
             platform.warn("config.yml: " + invalid.getMessage());
             return null;
         } catch (IOException | RuntimeException error) {
-            platform.warn("config.yml is not valid YAML", error);
+            platform.warn("config.yml is not valid YAML, so it was not loaded. The error below names the line;"
+                    + " fix it and run /vb reload.", error);
             return null;
         }
     }
@@ -248,7 +284,8 @@ public final class ProxyRuntime {
         try {
             store.flush();
         } catch (IOException error) {
-            platform.warn("votes.yml could not be written", error);
+            platform.warn("votes.yml could not be saved. Votes stay in memory and saving is tried again in "
+                    + FLUSH_SECONDS + " seconds.", error);
         }
     }
 

@@ -38,9 +38,10 @@ public final class Startup {
                     + " to the backend servers.";
         }
         if (ProxySecret.usable(secret)) {
-            return "Role: proxy, forwarding every vote to the backend server the player is on"
-                    + " (execute: SERVER) over channel " + channel + ". Every backend needs the"
-                    + " same proxy.secret; read it with /vb proxysecret.";
+            return "Role: proxy, counting every vote and forwarding it to the backend server the player"
+                    + " is on (execute: SERVER) over channel " + channel + ". Every backend needs the"
+                    + " same proxy.secret (read it with /vb proxysecret) and the same VoteBridge version."
+                    + " /vote is left to the backends, so players get the vote menu there.";
         }
         return "Role: proxy, but nothing is forwarded, because proxy.secret is empty. See the"
                 + " warning above.";

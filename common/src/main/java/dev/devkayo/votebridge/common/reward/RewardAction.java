@@ -9,9 +9,22 @@ public record RewardAction(
         List<String> commands,
         String message,
         String broadcast,
-        String sound) {
+        String sound,
+        String title,
+        String subtitle,
+        String actionbar) {
 
     public RewardAction {
         commands = List.copyOf(commands);
+    }
+
+    public RewardAction(String player, String site, List<String> commands, String message, String broadcast,
+            String sound) {
+        this(player, site, commands, message, broadcast, sound, "", "", "");
+    }
+
+    boolean isEmpty() {
+        return commands.isEmpty() && message.isEmpty() && broadcast.isEmpty() && title.isEmpty()
+                && subtitle.isEmpty() && actionbar.isEmpty();
     }
 }

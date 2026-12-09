@@ -38,10 +38,12 @@ public final class VoteBridgePlugin extends JavaPlugin {
     private BukkitPlatform platform;
     private VoteStore store;
     private VoteService service;
+    private VoteMenus menus;
     private VotifierIntake votifier;
     private boolean nuVotifierUsable;
     private Platform.Cancellable poller;
     private Platform.Cancellable flusher;
+    private Platform.Cancellable reminders;
 
     @Override
     public void onEnable() {
@@ -66,6 +68,9 @@ public final class VoteBridgePlugin extends JavaPlugin {
         votifier = new VotifierIntake(platform, dataPath());
         votifier.start(config.votifier(), nuVotifierUsable, config.debug(), () -> service);
 
+        menus = new VoteMenus(this, platform);
+        menus.load();
+
         registerListeners();
         registerCommands();
         registerPlaceholders();
@@ -84,8 +89,10 @@ public final class VoteBridgePlugin extends JavaPlugin {
         votifier.stop();
         cancel(poller);
         cancel(flusher);
+        cancel(reminders);
         poller = null;
         flusher = null;
+        reminders = null;
         flush();
     }
 
@@ -99,6 +106,11 @@ public final class VoteBridgePlugin extends JavaPlugin {
 
     boolean nuVotifierActive() {
         return votifier.activeMode() == VotifierMode.NUVOTIFIER;
+    }
+
+    /** Returns false if menu.yml could not be read; the reason is logged. */
+    boolean reloadMenu() {
+        return menus.load();
     }
 
     /** Returns false if the config could not be read; the reason is logged. */
@@ -125,13 +137,18 @@ public final class VoteBridgePlugin extends JavaPlugin {
             platform.warn("config.yml: " + invalid.getMessage());
             return null;
         } catch (IOException | RuntimeException error) {
-            platform.warn("config.yml is not valid YAML", error);
+            platform.warn("config.yml is not valid YAML, so it was not loaded. The error below names the line;"
+                    + " fix it and run /vb reload.", error);
             return null;
         }
     }
 
     private void registerListeners() {
         getServer().getPluginManager().registerEvents(new JoinListener(platform.scheduling(), service), this);
+        getServer().getPluginManager().registerEvents(new MenuListener(menus), this);
+        VoteReminder reminder = new VoteReminder(platform.scheduling(), service);
+        getServer().getPluginManager().registerEvents(reminder, this);
+        reminders = reminder.start();
         if (nuVotifierUsable) {
             getServer().getPluginManager().registerEvents(new VotifierListener(this, service), this);
         }
@@ -147,7 +164,7 @@ public final class VoteBridgePlugin extends JavaPlugin {
     }
 
     private void registerCommands() {
-        register("vote", new VoteCommand(service));
+        register("vote", new VoteCommand(service, menus));
         register("votebridge", new AdminCommand(this));
     }
 
@@ -167,7 +184,8 @@ public final class VoteBridgePlugin extends JavaPlugin {
         try {
             new VotePlaceholders(service, version()).register();
         } catch (RuntimeException | LinkageError error) {
-            getLogger().warning("PlaceholderAPI is installed but the expansion could not register: "
+            getLogger().warning("PlaceholderAPI is installed, but the %votebridge_...% placeholders could not"
+                    + " be registered. Votes and rewards are not affected. Reason: "
                     + error.getMessage());
         }
     }
@@ -205,7 +223,8 @@ public final class VoteBridgePlugin extends JavaPlugin {
         try {
             store.flush();
         } catch (IOException error) {
-            platform.warn("votes.yml could not be written", error);
+            platform.warn("votes.yml could not be saved. Votes stay in memory and saving is tried again in "
+                    + FLUSH_SECONDS + " seconds.", error);
         }
     }
 

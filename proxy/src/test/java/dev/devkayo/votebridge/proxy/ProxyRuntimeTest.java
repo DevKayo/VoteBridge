@@ -15,6 +15,8 @@ import org.junit.jupiter.api.io.TempDir;
 
 class ProxyRuntimeTest {
 
+    private static final String SECRET = "a-shared-secret-long-enough-to-be-used";
+
     private static final String CONFIG = """
             debug: false
             site:
@@ -60,6 +62,28 @@ class ProxyRuntimeTest {
         }
     }
 
+    @Test
+    void leavesVoteToTheBackendsOnlyWhileForwarding(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("config.yml"), CONFIG + "proxy:\n  secret: \"" + SECRET + "\"\n");
+        Recorder platform = new Recorder();
+        ProxyRuntime runtime = new ProxyRuntime(platform, folder, "1.0.0", new Sender(), false);
+        List<Boolean> changes = new ArrayList<>();
+
+        runtime.start();
+        try {
+            runtime.onModeChange(() -> changes.add(runtime.ownsVoteCommand()));
+            assertEquals(false, runtime.ownsVoteCommand());
+
+            Files.writeString(folder.resolve("config.yml"),
+                    CONFIG.replace("execute: SERVER", "execute: PROXY"));
+            assertTrue(runtime.reload());
+
+            assertEquals(List.of(true), changes);
+        } finally {
+            runtime.stop();
+        }
+    }
+
     private static final class Sender implements ForwardSender {
 
         final List<String> calls = new ArrayList<>();
@@ -67,6 +91,11 @@ class ProxyRuntimeTest {
         @Override
         public boolean send(String player, String channel, byte[] payload) {
             calls.add(player + " on " + channel);
+            return true;
+        }
+
+        @Override
+        public boolean connected(String player) {
             return true;
         }
     }

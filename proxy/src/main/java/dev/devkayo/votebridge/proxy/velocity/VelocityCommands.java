@@ -1,5 +1,6 @@
 package dev.devkayo.votebridge.proxy.velocity;
 
+import com.velocitypowered.api.command.CommandMeta;
 import com.velocitypowered.api.command.CommandSource;
 import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.permission.Tristate;
@@ -12,9 +13,10 @@ import java.util.Map;
 import java.util.regex.Pattern;
 import dev.devkayo.votebridge.proxy.ProxyRuntime;
 
-/** {@code /vote}, {@code /vote claim} and {@code /vb} on Velocity. */
+/** {@code /vb} on Velocity, and {@code /vote} while the proxy hands out the rewards itself. */
 final class VelocityCommands {
 
+    private static final String VOTE = "vote";
     private static final String USE = "votebridge.use";
     private static final String ADMIN = "votebridge.admin";
 
@@ -29,6 +31,7 @@ final class VelocityCommands {
     private final Object plugin;
     private final ProxyServer server;
     private final ProxyRuntime runtime;
+    private CommandMeta voteMeta;
 
     VelocityCommands(Object plugin, ProxyServer server, ProxyRuntime runtime) {
         this.plugin = plugin;
@@ -38,9 +41,21 @@ final class VelocityCommands {
 
     void register() {
         server.getCommandManager().register(
-                server.getCommandManager().metaBuilder("vote").plugin(plugin).build(), new VoteCommand());
-        server.getCommandManager().register(
                 server.getCommandManager().metaBuilder("votebridge").aliases("vb").plugin(plugin).build(), new AdminCommand());
+        updateVoteCommand();
+        runtime.onModeChange(this::updateVoteCommand);
+    }
+
+    // A registered proxy command never reaches the backend, so /vote is only taken here while the
+    // proxy runs the rewards itself; otherwise the backend's vote menu would never open.
+    private synchronized void updateVoteCommand() {
+        if (runtime.ownsVoteCommand() && voteMeta == null) {
+            voteMeta = server.getCommandManager().metaBuilder(VOTE).plugin(plugin).build();
+            server.getCommandManager().register(voteMeta, new VoteCommand());
+        } else if (!runtime.ownsVoteCommand() && voteMeta != null) {
+            server.getCommandManager().unregister(voteMeta);
+            voteMeta = null;
+        }
     }
 
     private void send(CommandSource source, String key, Map<String, String> values) {
@@ -86,7 +101,7 @@ final class VelocityCommands {
 
         private void claim(CommandSource source) {
             if (!(source instanceof Player player)) {
-                send(source, "console-only");
+                send(source, "players-only");
                 return;
             }
             int count = runtime.sink().claim(player.getUsername());

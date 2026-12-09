@@ -55,7 +55,13 @@ final class AdminCommand implements CommandExecutor, TabCompleter {
     }
 
     private void reload(CommandSender sender) {
-        send(sender, plugin.reload() ? "reloaded" : "reload-failed");
+        boolean config = plugin.reload();
+        boolean menu = plugin.reloadMenu();
+        if (!config) {
+            send(sender, "reload-failed");
+        } else {
+            send(sender, menu ? "reloaded" : "menu-reload-failed");
+        }
     }
 
     private void votifier(CommandSender sender) {

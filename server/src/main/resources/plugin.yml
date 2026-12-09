@@ -9,16 +9,19 @@ authors: [DevKayo]
 softdepend: [Votifier, PlaceholderAPI]
 commands:
   vote:
-    description: Shows the vote links, '/vote claim' hands out waiting rewards.
-    usage: /vote [claim]
+    description: Opens the vote menu. '/vote links' prints the vote links, '/vote claim' hands out waiting rewards.
+    usage: /vote [links|claim]
   votebridge:
     aliases: [vb]
     description: Reloads the config, sends a test vote, shows the votifier status or the proxy secret.
     usage: /vb <reload|test|votifier|proxysecret>
 permissions:
   votebridge.use:
-    description: Use /vote and /vote claim.
+    description: Use /vote, /vote links and /vote claim, and get vote reminders.
     default: true
   votebridge.admin:
     description: Use /vb.
     default: op
+  votebridge.bonus.vip:
+    description: Gets the example bonus under permission-bonus in config.yml.
+    default: false

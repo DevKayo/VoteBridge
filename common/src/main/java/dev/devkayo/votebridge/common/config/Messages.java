@@ -42,6 +42,7 @@ public record Messages(String prefix, Map<String, String> texts) {
         Map<String, String> texts = new LinkedHashMap<>();
         texts.put("links-header", "{prefix}Vote for us and get rewards:");
         texts.put("links-entry", " &8• &#5BC236{link}");
+        texts.put("links-hover", "&#5BC236Click to open the vote page");
         texts.put("links-empty", "{prefix}No vote links are set up yet.");
         texts.put("thanks", "{prefix}Thanks for voting, &f{player}&7!");
         texts.put("queued", "{prefix}Your vote was saved. You get the reward when you join.");
@@ -49,12 +50,15 @@ public record Messages(String prefix, Map<String, String> texts) {
         texts.put("nothing-queued", "{prefix}Nothing waiting for you.");
         texts.put("party-started", "{prefix}&#FEE300&lVOTE PARTY! &7Thanks for voting, everybody.");
         texts.put("no-permission", "{prefix}&#FF5B5BYou may not do that.");
+        texts.put("players-only", "{prefix}&#FF5B5BOnly players can do that.");
         texts.put("console-only", "{prefix}&#FF5B5BThis only works from the console.");
         texts.put("player-not-found", "{prefix}&#FF5B5BThat does not look like a player name: &f{player}");
         texts.put("usage", "{prefix}&f/vb reload &8| &f/vb test <player> [site] &8| &f/vb votifier"
                 + " &8| &f/vb proxysecret");
         texts.put("reloaded", "{prefix}Config reloaded.");
         texts.put("reload-failed", "{prefix}&#FF5B5BConfig not loaded, the log says why.");
+        texts.put("menu-reload-failed", "{prefix}&#FF5B5BConfig reloaded, but menu.yml was not. The log says"
+                + " why.");
         texts.put("test-sent", "{prefix}Test vote for &f{player} &7on &#5BC236{site}&7.");
         texts.put("votifier-header", "{prefix}Vote intake:");
         texts.put("votifier-entry", " &8• &7{label}: &f{value}");

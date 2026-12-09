@@ -1,8 +1,10 @@
 package dev.devkayo.votebridge.server;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import dev.devkayo.votebridge.common.VoteService;
+import dev.devkayo.votebridge.common.menu.MenuRenderer;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -10,15 +12,21 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
-/** {@code /vote} shows the links, {@code /vote claim} hands out waiting rewards. */
+/**
+ * {@code /vote} opens the menu for players (chat links for the console or with
+ * the menu off), {@code /vote links} always prints the links and
+ * {@code /vote claim} hands out waiting rewards.
+ */
 final class VoteCommand implements CommandExecutor, TabCompleter {
 
     private static final String USE = "votebridge.use";
 
     private final VoteService service;
+    private final VoteMenus menus;
 
-    VoteCommand(VoteService service) {
+    VoteCommand(VoteService service, VoteMenus menus) {
         this.service = service;
+        this.menus = menus;
     }
 
     @Override
@@ -28,11 +36,18 @@ final class VoteCommand implements CommandExecutor, TabCompleter {
             Chat.send(sender, service.message("no-permission"));
             return true;
         }
-        if (args.length > 0 && "claim".equalsIgnoreCase(args[0])) {
-            claim(sender);
-            return true;
+        String action = args.length > 0 ? args[0].toLowerCase(Locale.ROOT) : "";
+        if (action.equals("claim")) {
+            if (sender instanceof Player player) {
+                claim(service, player);
+            } else {
+                Chat.send(sender, service.message("players-only"));
+            }
+        } else if (!action.equals("links") && sender instanceof Player player && menus.enabled()) {
+            menus.open(player);
+        } else {
+            links(sender);
         }
-        links(sender);
         return true;
     }
 
@@ -44,17 +59,14 @@ final class VoteCommand implements CommandExecutor, TabCompleter {
         }
         Chat.send(sender, service.message("links-header"));
         for (String link : links) {
-            Chat.send(sender, service.message("links-entry", Map.of("link", link)));
+            Chat.sendLink(sender, service.message("links-entry", Map.of("link", link)),
+                    MenuRenderer.normalizeLink(link), service.message("links-hover", Map.of("link", link)));
         }
     }
 
-    private void claim(CommandSender sender) {
-        if (!(sender instanceof Player player)) {
-            Chat.send(sender, service.message("console-only"));
-            return;
-        }
+    static void claim(VoteService service, Player player) {
         int count = service.claim(player.getName());
-        Chat.send(sender, count > 0
+        Chat.send(player, count > 0
                 ? service.message("claimed", Map.of("count", String.valueOf(count)))
                 : service.message("nothing-queued"));
     }
@@ -62,6 +74,6 @@ final class VoteCommand implements CommandExecutor, TabCompleter {
     @Override
     public List<String> onTabComplete(@NotNull CommandSender sender, @NotNull Command command,
             @NotNull String label, @NotNull String[] args) {
-        return args.length == 1 ? List.of("claim") : List.of();
+        return args.length == 1 ? List.of("claim", "links") : List.of();
     }
 }

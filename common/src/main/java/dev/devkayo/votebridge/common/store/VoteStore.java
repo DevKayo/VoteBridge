@@ -12,6 +12,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -34,6 +35,12 @@ public final class VoteStore {
     /** How long after a Votifier delivery the same vote may still show up in a poll. */
     public static final Duration SAME_VOTE = Duration.ofMinutes(30);
 
+    /** Long enough for any vote menu cooldown, which is capped at 30 days. */
+    private static final Duration SITE_HISTORY = Duration.ofDays(31);
+
+    /** Service names come from vote sites, so a player cannot collect an unbounded number. */
+    private static final int MAX_SITES = 16;
+
     /** Allowed clock drift between site and server. */
     private static final Duration CLOCK_SLACK = Duration.ofMinutes(2);
 
@@ -49,6 +56,10 @@ public final class VoteStore {
     /** Set when the file could neither be read nor moved aside, so it must not be overwritten. */
     private volatile boolean frozen;
     private int partyVotes;
+    /** Highest network vote sequence seen, -1 when this store is not part of a network. */
+    private long networkVotes = -1;
+    /** Top voters as the proxy last sent them; null outside a network. Not saved. */
+    private List<TopVoter> networkTop;
 
     public VoteStore(Path file, Clock clock) {
         this.file = file;
@@ -84,22 +95,35 @@ public final class VoteStore {
         players.clear();
         handledVotes.clear();
         partyVotes = 0;
+        networkVotes = -1;
         if (!Files.exists(file)) {
             return;
         }
         try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             Section root = Yaml.read(reader, Yaml.MAX_STORE_CODE_POINTS);
             partyVotes = root.integer("party-votes", 0);
+            networkVotes = root.longValue("network-votes", -1L);
             Section playerSection = root.section("players");
             for (String name : playerSection.keys()) {
                 Section entry = playerSection.section(name);
                 Player player = new Player();
+                player.name = entry.string("name", name);
                 player.total = entry.integer("total", 0);
                 player.month = entry.integer("month", 0);
                 player.monthKey = entry.string("month-key", currentMonth());
                 player.queue.addAll(entry.strings("queue"));
                 readStamps(entry.strings("votifier-at"), player.votifierAt);
                 readStamps(entry.strings("polled-at"), player.polledAt);
+                player.lastVote = entry.longValue("last-vote", 0L);
+                player.streak = entry.integer("streak", 0);
+                player.streakDay = entry.longValue("streak-day", 0L);
+                Section sites = entry.section("site-votes");
+                for (String site : sites.keys()) {
+                    long at = sites.longValue(site, 0L);
+                    if (at > 0) {
+                        player.siteVotes.put(site.toLowerCase(Locale.ROOT), at);
+                    }
+                }
                 players.put(key(name), player);
             }
             Section handled = root.section("handled-votes");
@@ -136,9 +160,15 @@ public final class VoteStore {
         prune();
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("party-votes", partyVotes);
+        if (networkVotes >= 0) {
+            root.put("network-votes", networkVotes);
+        }
         Map<String, Object> playerMap = new LinkedHashMap<>();
         players.forEach((name, player) -> {
             Map<String, Object> entry = new LinkedHashMap<>();
+            if (!player.name.isEmpty() && !player.name.equals(name)) {
+                entry.put("name", player.name);
+            }
             entry.put("total", player.total);
             entry.put("month", player.month);
             entry.put("month-key", player.monthKey);
@@ -149,6 +179,16 @@ public final class VoteStore {
             List<String> polled = new ArrayList<>();
             player.polledAt.forEach(stamp -> polled.add(Long.toString(stamp)));
             entry.put("polled-at", polled);
+            if (player.lastVote > 0) {
+                entry.put("last-vote", player.lastVote);
+            }
+            if (player.streak > 0) {
+                entry.put("streak", player.streak);
+                entry.put("streak-day", player.streakDay);
+            }
+            if (!player.siteVotes.isEmpty()) {
+                entry.put("site-votes", new LinkedHashMap<>(player.siteVotes));
+            }
             playerMap.put(name, entry);
         });
         root.put("players", playerMap);
@@ -158,13 +198,34 @@ public final class VoteStore {
 
     public synchronized VoteCounts addVote(String name, MilestonePeriod period) {
         Player player = player(name);
+        player.name = name;
         rollMonth(player);
         int before = period == MilestonePeriod.TOTAL ? player.total : player.month;
         player.total++;
         player.month++;
+        boolean grew = extendStreak(player);
         int after = period == MilestonePeriod.TOTAL ? player.total : player.month;
         dirty.set(true);
-        return new VoteCounts(before, after, player.total, player.month);
+        return new VoteCounts(before, after, player.total, player.month, player.streak, grew);
+    }
+
+    // A streak counts UTC days in a row with at least one vote.
+    private boolean extendStreak(Player player) {
+        long today = today();
+        if (player.streakDay == today) {
+            return false;
+        }
+        player.streak = player.streakDay == today - 1 ? player.streak + 1 : 1;
+        player.streakDay = today;
+        return true;
+    }
+
+    private int currentStreak(Player player) {
+        return player.streakDay >= today() - 1 ? player.streak : 0;
+    }
+
+    private long today() {
+        return Math.floorDiv(clock.millis(), Duration.ofDays(1).toMillis());
     }
 
     public synchronized PlayerVotes votes(String name) {
@@ -173,16 +234,66 @@ public final class VoteStore {
             return PlayerVotes.NONE;
         }
         rollMonth(player);
-        return new PlayerVotes(player.total, player.month, player.queue.size());
+        return new PlayerVotes(player.total, player.month, player.queue.size(), currentStreak(player));
+    }
+
+    /**
+     * Remembers when a vote was cast, per site, so the vote menu can tell when the
+     * player may vote there again. Recorded when the vote arrives, not when its
+     * reward is paid, so a queued vote does not restart the cooldown on join.
+     */
+    public synchronized void recordVote(String name, String site, Instant castAt) {
+        Player player = player(name);
+        player.name = name;
+        long at = Math.min(castAt.toEpochMilli(), clock.millis());
+        player.lastVote = Math.max(player.lastVote, at);
+        player.siteVotes.merge(site.toLowerCase(Locale.ROOT), at, Math::max);
+        while (player.siteVotes.size() > MAX_SITES) {
+            player.siteVotes.entrySet().stream().min(Map.Entry.comparingByValue())
+                    .ifPresent(oldest -> player.siteVotes.remove(oldest.getKey()));
+        }
+        dirty.set(true);
+    }
+
+    public synchronized LastVotes lastVotes(String name) {
+        Player player = players.get(key(name));
+        if (player == null || player.lastVote == 0) {
+            return LastVotes.NEVER;
+        }
+        Map<String, Instant> sites = new HashMap<>();
+        player.siteVotes.forEach((site, at) -> sites.put(site, Instant.ofEpochMilli(at)));
+        return new LastVotes(Instant.ofEpochMilli(player.lastVote), sites);
+    }
+
+    /** The players with the most votes this calendar month, most first. */
+    public synchronized List<TopVoter> topThisMonth(int limit) {
+        if (networkTop != null) {
+            return networkTop.size() > limit ? List.copyOf(networkTop.subList(0, Math.max(0, limit))) : networkTop;
+        }
+        String month = currentMonth();
+        List<TopVoter> top = new ArrayList<>();
+        players.forEach((key, player) -> {
+            if (player.month > 0 && month.equals(player.monthKey)) {
+                top.add(new TopVoter(player.name.isEmpty() ? key : player.name, player.month));
+            }
+        });
+        top.sort(Comparator.comparingInt(TopVoter::votes).reversed()
+                .thenComparing(voter -> voter.name().toLowerCase(Locale.ROOT)));
+        return top.size() > limit ? List.copyOf(top.subList(0, Math.max(0, limit))) : top;
     }
 
     /** Returns false when the player's queue is full. */
     public synchronized boolean enqueue(String name, String site, int cap) {
+        return enqueue(name, QueuedVote.of(site), cap);
+    }
+
+    /** Returns false when the player's queue is full. */
+    public synchronized boolean enqueue(String name, QueuedVote vote, int cap) {
         Player player = player(name);
         if (player.queue.size() >= cap) {
             return false;
         }
-        player.queue.add(site);
+        player.queue.add(vote.encode());
         dirty.set(true);
         return true;
     }
@@ -190,17 +301,37 @@ public final class VoteStore {
     /** Removes one queued vote from that site, if there is one. */
     public synchronized void removeQueued(String name, String site) {
         Player player = players.get(key(name));
-        if (player != null && player.queue.remove(site)) {
+        if (player == null) {
+            return;
+        }
+        for (int index = 0; index < player.queue.size(); index++) {
+            if (QueuedVote.decode(player.queue.get(index)).site().equals(site)) {
+                player.queue.remove(index);
+                dirty.set(true);
+                return;
+            }
+        }
+    }
+
+    /** Removes this exact queued vote, numbers included, if it is still queued. */
+    public synchronized void removeQueued(String name, QueuedVote vote) {
+        Player player = players.get(key(name));
+        if (player != null && player.queue.remove(vote.encode())) {
             dirty.set(true);
         }
     }
 
+    /** The sites of the queued votes, which are removed from the queue. */
     public synchronized List<String> drainQueue(String name) {
+        return drainQueuedVotes(name).stream().map(QueuedVote::site).toList();
+    }
+
+    public synchronized List<QueuedVote> drainQueuedVotes(String name) {
         Player player = players.get(key(name));
         if (player == null || player.queue.isEmpty()) {
             return List.of();
         }
-        List<String> taken = List.copyOf(player.queue);
+        List<QueuedVote> taken = player.queue.stream().map(QueuedVote::decode).toList();
         player.queue.clear();
         dirty.set(true);
         return taken;
@@ -224,6 +355,106 @@ public final class VoteStore {
 
     public synchronized int partyVotes() {
         return partyVotes;
+    }
+
+    /**
+     * Gives the next vote of {@code name} its numbers on the proxy: one more
+     * vote in total and this month, and the next place in the network sequence.
+     */
+    public synchronized NetworkCount countNetworkVote(String name) {
+        VoteCounts counts = addVote(name, MilestonePeriod.TOTAL);
+        networkVotes = Math.max(0L, networkVotes) + 1;
+        return new NetworkCount(counts.total(), counts.month(), counts.streak(), counts.streakGrew(), networkVotes);
+    }
+
+    /**
+     * Takes over the numbers the proxy gave a vote, instead of counting it here.
+     * A count above the proxy's wins, so totals from before the server joined
+     * the network are not lost: the proxy learns them from the ack.
+     */
+    public synchronized VoteCounts applyNetworkCount(String name, NetworkCount count, MilestonePeriod period) {
+        Player player = player(name);
+        player.name = name;
+        rollMonth(player);
+        player.total = Math.max(count.total(), player.total + 1);
+        player.month = Math.max(count.month(), player.month + 1);
+        if (count.streak() > 0) {
+            player.streak = count.streak();
+            player.streakDay = today();
+        }
+        int after = period == MilestonePeriod.TOTAL ? player.total : player.month;
+        networkVotes = Math.max(networkVotes, count.sequence());
+        dirty.set(true);
+        // The local count may lag behind votes other backends paid out, so only this one vote
+        // counts as crossed; otherwise their milestones would pay a second time here.
+        return new VoteCounts(after - 1, after, player.total, player.month, player.streak, count.streakGrew());
+    }
+
+    /** Raises the counts of {@code name} to at least these values; used on the proxy for backend acks. */
+    public synchronized void raiseCounts(String name, int total, int month) {
+        Player player = player(name);
+        rollMonth(player);
+        if (total > player.total || month > player.month) {
+            player.total = Math.max(player.total, total);
+            player.month = Math.max(player.month, month);
+            dirty.set(true);
+        }
+    }
+
+    /** What the proxy knows about one player, for the backend's menu and placeholders. */
+    public synchronized NetworkSync networkSync(String name, int topSize) {
+        Player player = players.get(key(name));
+        PlayerVotes votes = votes(name);
+        Map<String, Long> sites = player == null ? Map.of() : new LinkedHashMap<>(player.siteVotes);
+        long last = player == null ? 0L : player.lastVote;
+        long streakDay = player == null ? 0L : player.streakDay;
+        return new NetworkSync(name, votes.total(), votes.month(), votes.streak(), streakDay, last, sites,
+                Math.max(0L, networkVotes), topThisMonth(topSize));
+    }
+
+    /**
+     * Takes over what the proxy sent; counts only grow, as in {@link #applyNetworkCount}.
+     * Players the proxy knows nothing about are not added, so a backend's file does not
+     * collect a row for every visitor.
+     */
+    public synchronized void applySync(NetworkSync sync) {
+        networkTop = List.copyOf(sync.top());
+        if (sync.sequence() > networkVotes) {
+            networkVotes = sync.sequence();
+            dirty.set(true);
+        }
+        boolean nothingKnown = sync.total() == 0 && sync.month() == 0 && sync.lastVote() == 0
+                && sync.streak() == 0 && sync.sites().isEmpty();
+        if (nothingKnown) {
+            return;
+        }
+        Player player = player(sync.player());
+        player.name = sync.player();
+        rollMonth(player);
+        int total = Math.max(player.total, sync.total());
+        int month = Math.max(player.month, sync.month());
+        long lastVote = Math.max(player.lastVote, sync.lastVote());
+        Map<String, Long> sites = new LinkedHashMap<>(player.siteVotes);
+        sync.sites().forEach((site, at) -> sites.merge(site.toLowerCase(Locale.ROOT), at, Math::max));
+        boolean changed = total != player.total || month != player.month || lastVote != player.lastVote
+                || sync.streak() != player.streak || sync.streakDay() != player.streakDay
+                || !sites.equals(player.siteVotes);
+        if (!changed) {
+            return;
+        }
+        player.total = total;
+        player.month = month;
+        player.lastVote = lastVote;
+        player.streak = sync.streak();
+        player.streakDay = sync.streakDay();
+        player.siteVotes.clear();
+        player.siteVotes.putAll(sites);
+        dirty.set(true);
+    }
+
+    /** The network vote sequence, or -1 outside a network. */
+    public synchronized long networkVotes() {
+        return networkVotes;
     }
 
     /** Records that a Votifier vote from the configured site was rewarded just now. */
@@ -306,6 +537,7 @@ public final class VoteStore {
     private Player player(String name) {
         return players.computeIfAbsent(key(name), ignored -> {
             Player player = new Player();
+            player.name = name;
             player.monthKey = currentMonth();
             return player;
         });
@@ -322,10 +554,12 @@ public final class VoteStore {
 
     private void prune() {
         long cutoff = clock.millis() - HISTORY.toMillis();
+        long siteCutoff = clock.millis() - SITE_HISTORY.toMillis();
         handledVotes.values().removeIf(stamp -> stamp < cutoff);
         players.values().forEach(player -> {
             player.votifierAt.removeIf(stamp -> stamp < cutoff);
             player.polledAt.removeIf(stamp -> stamp < cutoff);
+            player.siteVotes.values().removeIf(stamp -> stamp < siteCutoff);
         });
     }
 
@@ -338,6 +572,8 @@ public final class VoteStore {
     }
 
     private static final class Player {
+        /** As the player wrote it; the map key is lower case. */
+        String name = "";
         int total;
         int month;
         String monthKey = "";
@@ -345,6 +581,12 @@ public final class VoteStore {
         final List<Long> votifierAt = new ArrayList<>();
         /** Cast times of votes rewarded through the site API. */
         final List<Long> polledAt = new ArrayList<>();
+        /** Never pruned, so the menu can say how long ago the last vote was. */
+        long lastVote;
+        int streak;
+        /** UTC day (days since 1970) of the last vote that counted for the streak. */
+        long streakDay;
+        final Map<String, Long> siteVotes = new LinkedHashMap<>();
     }
 
     private static void readStamps(List<String> raw, List<Long> into) {

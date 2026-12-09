@@ -16,6 +16,18 @@ public interface Platform {
 
     boolean isOnline(String player);
 
+    /** False for offline players and on platforms without permissions. */
+    default boolean hasPermission(String player, String permission) {
+        return false;
+    }
+
+    /** Title and subtitle in the middle of the screen; ignored where the platform cannot show them. */
+    default void sendTitle(String player, String title, String subtitle) {
+    }
+
+    default void sendActionBar(String player, String text) {
+    }
+
     /** Runs on the thread that may call the server API. */
     void sync(Runnable task);
 

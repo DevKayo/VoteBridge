@@ -22,7 +22,8 @@ class RewardResolutionTest {
         PluginConfig base = PluginConfig.defaults();
         return new PluginConfig(base.site(), base.voteLinks(), base.execute(), "", base.messages(),
                 DEFAULT, Map.of("minecraftvote.net", OVERRIDE), base.milestones(), base.voteParty(),
-                base.offline(), base.votifier(), false);
+                base.offline(), base.votifier(), false,
+                base.permissionBonus(), base.streaks(), base.reminder(), base.broadcasts());
     }
 
     @Test

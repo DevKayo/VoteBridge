@@ -1,6 +1,8 @@
 package dev.devkayo.votebridge.common.config;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -18,7 +20,11 @@ public record PluginConfig(
         VoteParty voteParty,
         OfflineSettings offline,
         VotifierSettings votifier,
-        boolean debug) {
+        boolean debug,
+        Map<String, Reward> permissionBonus,
+        Streaks streaks,
+        Reminder reminder,
+        Broadcasts broadcasts) {
 
     /** The shipped example link, replaced once the site API provides the real one. */
     public static final String PLACEHOLDER_VOTE_LINK = "/vote/your-server";
@@ -26,6 +32,7 @@ public record PluginConfig(
     public PluginConfig {
         voteLinks = List.copyOf(voteLinks);
         siteRewards = Map.copyOf(siteRewards);
+        permissionBonus = Collections.unmodifiableMap(new LinkedHashMap<>(permissionBonus));
         proxySecret = proxySecret == null ? "" : proxySecret.trim();
     }
 
@@ -39,7 +46,7 @@ public record PluginConfig(
                 defaults.messages, defaults.defaultReward, defaults.siteRewards, defaults.milestones,
                 defaults.voteParty, defaults.offline,
                 new VotifierSettings(VotifierMode.OFF, "0.0.0.0", VotifierSettings.DEFAULT_PORT, ""),
-                defaults.debug);
+                defaults.debug, defaults.permissionBonus, defaults.streaks, defaults.reminder, defaults.broadcasts);
     }
 
     public static PluginConfig defaults() {
@@ -55,7 +62,11 @@ public record PluginConfig(
                 VoteParty.disabled(),
                 OfflineSettings.defaults(),
                 VotifierSettings.defaults(),
-                false);
+                false,
+                Map.of(),
+                Streaks.disabled(),
+                Reminder.disabled(),
+                Broadcasts.defaults());
     }
 
     public static boolean isPlaceholderVoteLink(String link) {
@@ -69,7 +80,7 @@ public record PluginConfig(
 
     public PluginConfig withProxySecret(String secret) {
         return new PluginConfig(site, voteLinks, execute, secret, messages, defaultReward, siteRewards,
-                milestones, voteParty, offline, votifier, debug);
+                milestones, voteParty, offline, votifier, debug, permissionBonus, streaks, reminder, broadcasts);
     }
 
     /** Same config with the example vote link replaced, or {@code this} if there is none. */
@@ -88,7 +99,8 @@ public record PluginConfig(
             return this;
         }
         return new PluginConfig(site, replaced, execute, proxySecret, messages, defaultReward,
-                siteRewards, milestones, voteParty, offline, votifier, debug);
+                siteRewards, milestones, voteParty, offline, votifier, debug, permissionBonus, streaks, reminder,
+                broadcasts);
     }
 
     public Reward rewardFor(String siteName) {

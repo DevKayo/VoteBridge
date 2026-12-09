@@ -14,6 +14,7 @@ import com.velocitypowered.api.proxy.ProxyServer;
 import com.velocitypowered.api.proxy.ServerConnection;
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier;
 import java.nio.file.Path;
+import dev.devkayo.votebridge.common.proxy.ForwardSender;
 import dev.devkayo.votebridge.common.proxy.ProxyVoteMessage;
 import dev.devkayo.votebridge.proxy.ProxyRuntime;
 import org.slf4j.Logger;
@@ -28,7 +29,7 @@ import org.slf4j.Logger;
         authors = {"DevKayo"})
 public final class VelocityPlugin {
 
-    public static final String VERSION = "1.1.1";
+    public static final String VERSION = "1.2.0";
 
     private static final MinecraftChannelIdentifier CHANNEL =
             MinecraftChannelIdentifier.from(ProxyVoteMessage.CHANNEL);
@@ -43,7 +44,7 @@ public final class VelocityPlugin {
         this.server = server;
         this.logger = logger;
         this.platform = new VelocityPlatform(this, server, logger);
-        this.runtime = new ProxyRuntime(platform, folder, VERSION, this::forward, false);
+        this.runtime = new ProxyRuntime(platform, folder, VERSION, new Forwarder(), false);
     }
 
     @Subscribe
@@ -63,15 +64,12 @@ public final class VelocityPlugin {
         runtime.stop();
     }
 
-    // Queued votes are sent here because the backend connection only exists from this event on.
+    // The vote numbers and queued votes are sent here because the backend connection only exists
+    // from this event on.
     @Subscribe
     public void onServerConnected(ServerPostConnectEvent event) {
-        Player player = event.getPlayer();
-        String name = player.getUsername();
-        if (runtime.queued(name) == 0) {
-            return;
-        }
-        String message = runtime.claimedMessage(runtime.sink().claim(name));
+        String name = event.getPlayer().getUsername();
+        String message = runtime.joinedBackend(name);
         if (!message.isEmpty()) {
             platform.sendMessage(name, message);
         }
@@ -90,11 +88,20 @@ public final class VelocityPlugin {
         }
     }
 
-    private boolean forward(String player, String channel, byte[] payload) {
-        MinecraftChannelIdentifier identifier = MinecraftChannelIdentifier.from(channel);
-        return server.getPlayer(player)
-                .flatMap(Player::getCurrentServer)
-                .map(connection -> connection.sendPluginMessage(identifier, payload))
-                .orElse(false);
+    private final class Forwarder implements ForwardSender {
+
+        @Override
+        public boolean send(String player, String channel, byte[] payload) {
+            MinecraftChannelIdentifier identifier = MinecraftChannelIdentifier.from(channel);
+            return server.getPlayer(player)
+                    .flatMap(Player::getCurrentServer)
+                    .map(connection -> connection.sendPluginMessage(identifier, payload))
+                    .orElse(false);
+        }
+
+        @Override
+        public boolean connected(String player) {
+            return server.getPlayer(player).flatMap(Player::getCurrentServer).isPresent();
+        }
     }
 }

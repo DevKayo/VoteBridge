@@ -13,6 +13,8 @@ final class FakePlatform implements Platform {
     final List<String> sounds = new ArrayList<>();
     final List<String> notes = new ArrayList<>();
     final Set<String> online = new HashSet<>();
+    final Set<String> permissions = new HashSet<>();
+    final List<String> titles = new ArrayList<>();
 
     @Override
     public void runConsoleCommand(String command) {
@@ -37,6 +39,21 @@ final class FakePlatform implements Platform {
     @Override
     public boolean isOnline(String player) {
         return online.contains(player);
+    }
+
+    @Override
+    public boolean hasPermission(String player, String permission) {
+        return online.contains(player) && permissions.contains(permission);
+    }
+
+    @Override
+    public void sendTitle(String player, String title, String subtitle) {
+        titles.add(player + ": " + title + " / " + subtitle);
+    }
+
+    @Override
+    public void sendActionBar(String player, String text) {
+        titles.add(player + ": bar " + text);
     }
 
     @Override

@@ -1,140 +1,268 @@
-# VoteBridge configuration
+# ============================================================================
+#  VoteBridge
+# ============================================================================
 #
-# Works out of the box. On first start the plugin generates the votifier token
-# and the proxy secret and writes them into this file.
+# Quick start (3 steps)
 #
-# The plugin has its own Votifier listener, so NuVotifier is not required.
-# Votes cast while the server was offline are picked up from the site API.
+#   1. Open port 8192 (TCP) in your firewall and at your host. Vote sites
+#      connect to your server to deliver votes.
+#   2. On each vote site, enter your server address, port 8192 and the token
+#      below (votifier.token). It was generated on the first start. Sites that
+#      ask for a "public key" instead get the contents of
+#      plugins/VoteBridge/rsa/public.key.
+#   3. Put your vote pages under vote-links, set your rewards, then run
+#      /vb reload and /vb test <yourname> to see a reward arrive.
 #
-# Colors use & codes.
+# Listed on MinecraftVote.net? Paste your plugin key into site.key: the vote
+# link fills itself in and votes cast while the server was down are recovered.
+#
+# Every change applies with /vb reload, nothing needs a restart. A mistake in
+# this file is reported in the console with the key it is about.
+#
+# Colours: &a style codes and &#RRGGBB hex colours (Minecraft 1.16 and newer).
+# A message set to "" is switched off. Deleting a key brings back its default.
+#
+# The vote menu (/vote) has its own file: menu.yml.
+# Every key is explained in docs/CONFIG.md.
 
-# Log every vote and every rejected connection. Secrets are never logged.
-debug: false
 
-# Connection to a vote site that supports the MinecraftVote.net plugin API.
-# Get the key from your server settings on the site and keep it private.
-# With a key set, your server and rank are logged on start and the example
-# vote link below is replaced with your real one.
-site:
-  enabled: true
-  url: "https://minecraftvote.net"
-  key: ""
-  # Minimum 60.
-  poll-seconds: 300
+# ----------------------------------------------------------------------------
+#  Receiving votes
+# ----------------------------------------------------------------------------
 
-# Vote intake mode:
-#   SELF        built-in Votifier listener
-#   NUVOTIFIER  use an installed NuVotifier
-#   OFF         no intake
-#   AUTO        NUVOTIFIER if installed, otherwise SELF
+# How votes come in.
+#   AUTO        NuVotifier if it is installed, otherwise the built-in listener (default)
+#   SELF        always the built-in listener, NuVotifier is not needed
+#   NUVOTIFIER  read votes from an installed NuVotifier
+#   OFF         take no votes here, for example on a backend behind a proxy
 #
-# token: paste this into your server settings on the vote site. Generated on
-# first start if empty. Keep it private.
-# Sites that still use Votifier v1 need plugins/VoteBridge/rsa/public.key.
+# host and port: where the built-in listener listens. 0.0.0.0 means every
+# address of this machine. Default port 8192.
+# token: what you paste into the vote site's form. Generated on first start.
+# Keep it private: anyone with it can send your server votes.
 votifier:
   mode: AUTO
   host: "0.0.0.0"
   port: 8192
   token: ""
 
-# Links shown by /vote, one per vote site. The example link is replaced once
-# site.key is set; links you add yourself are left alone.
+# MinecraftVote.net plugin API (optional). With a key set, the example vote
+# link below is replaced with your real one and votes cast while the server
+# was offline are picked up afterwards. Keep the key private.
+#   enabled       true or false (default true, does nothing without a key)
+#   url           the site, default https://minecraftvote.net
+#   key           from your server settings on the site
+#   poll-seconds  how often to ask for missed votes, 60 or more (default 300)
+site:
+  enabled: true
+  url: "https://minecraftvote.net"
+  key: ""
+  poll-seconds: 300
+
+# Your vote pages, one per vote site. /vote shows them, the vote menu takes
+# its links from here and the reminder lists them. The example link is
+# replaced once site.key is set; links you add yourself are left alone.
 vote-links:
   - "https://minecraftvote.net/vote/your-server"
 
-# Only needed behind a Velocity or BungeeCord proxy that forwards votes. Must
-# match the proxy's secret; run /vb proxysecret on the proxy console to
-# see it. Keep it private.
+# Only needed behind a Velocity or BungeeCord proxy. Must be the same value
+# as on the proxy: run /vb proxysecret on the proxy console and paste it here.
+# Keep it private.
 proxy:
   secret: ""
 
-# All messages. {prefix} is only inserted where you write it.
-# Colours: &a style codes and &#RRGGBB hex colours (1.16 and newer).
-# Set a message to "" to turn it off.
-messages:
-  prefix: "&#5BC236&lVOTE &8▷ &7"
-  # no placeholders
-  links-header: "{prefix}Vote for us and get rewards:"
-  # {link}
-  links-entry: " &8• &#5BC236{link}"
-  # no placeholders
-  links-empty: "{prefix}No vote links are set up yet."
-  # {player} {site} {votes} {votes_month}
-  thanks: "{prefix}Thanks for voting, &f{player}&7!"
-  # {player} {site}
-  queued: "{prefix}Your vote was saved. You get the reward when you join."
-  # {count}
-  claimed: "{prefix}Rewards handed out: &#5BC236{count}"
-  # no placeholders
-  nothing-queued: "{prefix}Nothing waiting for you."
-  # {player} {site} - shown when vote-party.votes-needed is reached
-  party-started: "{prefix}&#FEE300&lVOTE PARTY! &7Thanks for voting, everybody."
-  # no placeholders
-  no-permission: "{prefix}&#FF5B5BYou may not do that."
-  # no placeholders
-  console-only: "{prefix}&#FF5B5BThis only works from the console."
-  # {player}
-  player-not-found: "{prefix}&#FF5B5BThat does not look like a player name: &f{player}"
-  # no placeholders
-  usage: "{prefix}&f/vb reload &8| &f/vb test <player> [site] &8| &f/vb votifier &8| &f/vb proxysecret"
-  # no placeholders
-  reloaded: "{prefix}Config reloaded."
-  # no placeholders - the log says what was wrong
-  reload-failed: "{prefix}&#FF5B5BConfig not loaded, the log says why."
-  # {player} {site}
-  test-sent: "{prefix}Test vote for &f{player} &7on &#5BC236{site}&7."
-  # no placeholders - one votifier-entry line follows per value
-  votifier-header: "{prefix}Vote intake:"
-  # {label} {value} - one line per value of /vb votifier
-  votifier-entry: " &8• &7{label}: &f{value}"
-  # labels for /vb votifier
-  votifier-label-mode: "Mode"
-  votifier-label-listening: "Listening"
-  votifier-label-key: "Public key"
-  votifier-label-token: "Token"
-  # no placeholders
-  proxysecret-header: "{prefix}proxy.secret of this server:"
-  # {secret}
-  proxysecret: "&f{secret}"
-  # no placeholders
-  proxysecret-hint: "&7Put this exact value into proxy.secret in plugins/VoteBridge/config.yml on every backend server. It has to be identical everywhere."
-  # no placeholders
-  proxysecret-missing: "{prefix}&#FF5B5BThere is no proxy.secret yet. The server log says why."
+# Log every vote and every refused connection in detail. Secrets are never
+# logged. true or false (default false).
+debug: false
 
-# Placeholders for commands, message and broadcast:
-#   {prefix} {player} {site} {votes} {votes_month} {count}
+
+# ----------------------------------------------------------------------------
+#  Rewards
+# ----------------------------------------------------------------------------
+#
+# What a vote hands out. Every part is optional:
+#   commands   run by the console, in order, without the slash
+#   message    private message to the voter
+#   broadcast  message to everyone online
+#   sound      sound for the voter, like ENTITY_PLAYER_LEVELUP
+#   title, subtitle, actionbar
+#              big text in the middle of the screen, and the line above the hotbar
+#   chance     extras that only happen sometimes, each with a chance from 0 to 1
+#              (0.25 = one vote in four) or a percentage like "25%"
+#   random     a pool of rewards; one of them is picked every vote. weight: 3 is
+#              picked three times as often as weight: 1
+#
+# Placeholders: {prefix} {player} {site} {votes} {votes_month} {streak}
+#
+# rewards.sites gives single vote sites their own reward. The key is the
+# service name the site sends (the console shows it: "Vote for Steve from
+# minecraftvote.net"). A site listed there replaces the default, it is not
+# added to it.
 rewards:
   default:
     commands: ["give {player} diamond 1"]
     message: "{prefix}You got &#FEE3001 Diamond &7for voting on &f{site}&7. Thank you!"
     broadcast: "{prefix}&f{player} &7voted on &#5BC236{site} &7and got a reward. &8» &f/vote"
     sound: "ENTITY_PLAYER_LEVELUP"
-  # Per-site rewards, keyed by the service name the site sends. Other sites
-  # get the default reward.
+    # Lucky extra: one vote in ten also gets an emerald.
+    chance:
+      - chance: 0.1
+        commands: ["give {player} emerald 1"]
+        message: "{prefix}&#FEE300Lucky! &7You also got &#FEE300an emerald&7."
+    # Examples of the other options:
+    # title: "&#5BC236&lTHANK YOU"
+    # subtitle: "&7for voting on &f{site}"
+    # actionbar: "&#FEE300+1 Diamond"
+    # random:
+    #   - weight: 3
+    #     commands: ["give {player} iron_ingot 8"]
+    #   - weight: 1
+    #     commands: ["give {player} gold_ingot 8"]
   sites:
     "minecraftvote.net":
       commands: ["give {player} diamond 2"]
       message: "{prefix}You got &#FEE3002 Diamonds &7for voting on &#5BC236MinecraftVote.net&7. Thank you!"
+      broadcast: "{prefix}&f{player} &7voted on &#5BC236{site} &7and got a reward. &8» &f/vote"
+      sound: "ENTITY_PLAYER_LEVELUP"
 
-# Extra rewards when a player reaches a vote count. Same placeholders as
-# rewards; {count} is the step reached.
+# Extra rewards for players with a permission, on top of the normal reward.
+# Same keys as a reward. Give the permission with your permission plugin,
+# for example: lp group vip permission set votebridge.bonus.vip
+permission-bonus:
+  "votebridge.bonus.vip":
+    commands: ["give {player} diamond 1"]
+    message: "{prefix}&#FEE300VIP bonus: &7one more diamond."
+
+# Vote announcements.
+#   enabled           false switches every vote broadcast off (default true)
+#   cooldown-seconds  after a player is announced, their next votes stay quiet
+#                     for this long, so voting on five sites is announced once.
+#                     0 announces every vote (default 0)
+broadcasts:
+  enabled: true
+  cooldown-seconds: 300
+
+
+# ----------------------------------------------------------------------------
+#  Milestones, streaks and the vote party
+# ----------------------------------------------------------------------------
+
+# Extra rewards when a player reaches a number of votes. {count} is the step.
+#   period  MONTHLY counts this calendar month (UTC), TOTAL all votes ever
+#   steps   number of votes: a reward with the keys above
 milestones:
   enabled: true
   period: MONTHLY
   steps:
-    5: { commands: ["give {player} gold_ingot 5"], message: "{prefix}&#FEE300★ &7Milestone reached: &f5 votes &7this month!" }
-    25: { commands: ["give {player} diamond_block 1"], message: "{prefix}&#FEE300★ &7Milestone reached: &f25 votes &7this month!" }
+    5:
+      commands: ["give {player} gold_ingot 5"]
+      message: "{prefix}&#FEE300★ &7Milestone reached: &f5 votes &7this month!"
+    25:
+      commands: ["give {player} diamond_block 1"]
+      message: "{prefix}&#FEE300★ &7Milestone reached: &f25 votes &7this month!"
 
-# Runs commands when the server reaches votes-needed votes. broadcast is the
-# progress message ({needed} = votes left); the start message is
-# messages.party-started.
+# Rewards for voting several days in a row. A day counts when the player votes
+# at least once on it (UTC days); missing a day starts over at 1. {count} is
+# the number of days. Paid on the first vote of the day the streak is reached.
+streaks:
+  enabled: false
+  steps:
+    7:
+      commands: ["give {player} diamond 3"]
+      message: "{prefix}&#FEE300★ &f7 days &7in a row. Thank you for sticking with us!"
+    30:
+      commands: ["give {player} netherite_ingot 1"]
+      message: "{prefix}&#FEE300★ &f30 days &7in a row!"
+      broadcast: "{prefix}&f{player} &7voted &f30 days &7in a row!"
+
+# Runs commands once all players together reach votes-needed votes, then
+# starts counting again. {player} in the commands is the player whose vote
+# completed it, so use commands that reward everyone online.
+#   broadcast  progress line on every other vote, {needed} = votes still missing.
+#              "" to switch it off. The start message is messages.party-started.
+# Behind a proxy, every backend needs the same votes-needed.
 vote-party:
   enabled: false
   votes-needed: 50
   commands: ["say Vote party!"]
   broadcast: "{prefix}&#FEE300Vote party &7in &f{needed} &7votes. &8» &f/vote"
 
-# Rewards for offline players are kept until they join or run /vote claim.
+
+# ----------------------------------------------------------------------------
+#  Offline players and reminders
+# ----------------------------------------------------------------------------
+
+# Rewards for players who are offline when their vote arrives wait until they
+# join or run /vote claim.
+#   queue           true keeps them, false drops the reward (the vote still counts)
+#   max-per-player  most rewards kept per player (default 50)
 offline:
   queue: true
   max-per-player: 50
+
+# Reminds players who have not voted for after-hours hours: on join and then
+# every interval-minutes minutes (0 = only on join). A line that contains
+# {link} or {link_short} is sent once per entry of vote-links and opens it
+# when clicked. Placeholders: {prefix} {player} {link} {link_short}
+reminder:
+  enabled: true
+  on-join: true
+  interval-minutes: 60
+  after-hours: 24
+  message:
+    - "{prefix}You can vote again and get a reward!"
+    - " &8» &#5BC236&n{link_short}"
+    - "&7Or type &f/vote &7to open the vote menu."
+
+
+# ----------------------------------------------------------------------------
+#  Messages
+# ----------------------------------------------------------------------------
+# {prefix} is only added where you write it. Placeholders are listed above
+# each message.
+messages:
+  prefix: "&#5BC236&lVOTE &8▷ &7"
+  # /vote links (and /vote when the menu is off). No placeholders.
+  links-header: "{prefix}Vote for us and get a reward for every vote:"
+  # One line per vote link, opens it when clicked. {link}
+  links-entry: " &8• &#5BC236&n{link}"
+  # Shown when hovering over a link. {link}
+  links-hover: "&#5BC236Click to open the vote page"
+  # No placeholders.
+  links-empty: "{prefix}There are no vote links yet. Ask an admin to add them."
+  # Sent to the voter when the reward has no message of its own.
+  # {player} {site} {votes} {votes_month} {streak}
+  thanks: "{prefix}Thanks for voting, &f{player}&7!"
+  # Sent when a vote arrives while the player is offline. {player} {site}
+  queued: "{prefix}Your vote was saved. Your reward is waiting for you when you join."
+  # /vote claim and the claim button. {count}
+  claimed: "{prefix}&#5BC236{count} &7waiting reward(s) handed out. Enjoy!"
+  # No placeholders.
+  nothing-queued: "{prefix}There is nothing waiting for you right now."
+  # Broadcast when the vote party starts. {player} {site}
+  party-started: "{prefix}&#FEE300&lVOTE PARTY! &7Thanks for voting, everybody."
+  # No placeholders.
+  no-permission: "{prefix}&#FF5B5BYou do not have permission to do that."
+  players-only: "{prefix}&#FF5B5BOnly players can do that."
+  console-only: "{prefix}&#FF5B5BThis only works from the server console."
+  # {player}
+  player-not-found: "{prefix}&#FF5B5BThat is not a valid player name: &f{player}"
+  # No placeholders.
+  usage: "{prefix}&f/vb reload &8• &f/vb test <player> [site] &8• &f/vb votifier &8• &f/vb proxysecret"
+  reloaded: "{prefix}config.yml and menu.yml reloaded."
+  reload-failed: "{prefix}&#FF5B5Bconfig.yml was not loaded. The console says why."
+  menu-reload-failed: "{prefix}&#FF5B5Bconfig.yml reloaded, but menu.yml was not. The console says why."
+  # {player} {site}
+  test-sent: "{prefix}Test vote sent for &f{player} &7from &#5BC236{site}&7."
+  # /vb votifier. One votifier-entry line follows per value. {label} {value}
+  votifier-header: "{prefix}How votes come in:"
+  votifier-entry: " &8• &7{label}: &f{value}"
+  votifier-label-mode: "Mode"
+  votifier-label-listening: "Listening on"
+  votifier-label-key: "Public key"
+  votifier-label-token: "Token"
+  # /vb proxysecret. {secret}
+  proxysecret-header: "{prefix}proxy.secret of this server:"
+  proxysecret: "&f{secret}"
+  proxysecret-hint: "&7Put this exact value into proxy.secret in plugins/VoteBridge/config.yml on every backend server. It has to be identical everywhere."
+  proxysecret-missing: "{prefix}&#FF5B5BThere is no proxy.secret yet. The console says why."

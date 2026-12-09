@@ -2,6 +2,7 @@ package dev.devkayo.votebridge.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -14,7 +15,13 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import dev.devkayo.votebridge.common.config.MilestonePeriod;
+import dev.devkayo.votebridge.common.store.LastVotes;
+import dev.devkayo.votebridge.common.store.NetworkCount;
+import dev.devkayo.votebridge.common.store.NetworkSync;
+import dev.devkayo.votebridge.common.store.QueuedVote;
+import dev.devkayo.votebridge.common.store.TopVoter;
 import dev.devkayo.votebridge.common.store.VoteCounts;
 import dev.devkayo.votebridge.common.store.VoteStore;
 import org.junit.jupiter.api.Test;
@@ -189,5 +196,164 @@ class VoteStoreTest {
         assertEquals(1, store.addVote("Notch", MilestonePeriod.MONTHLY).total());
         store.flush();
         assertTrue(Files.readString(file).contains("total: 1"));
+    }
+
+    @Test
+    void remembersTheLastVotePerSiteAcrossARestart(@TempDir Path folder) throws IOException {
+        MovableClock clock = new MovableClock(Instant.parse("2026-12-09T12:00:00Z"));
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), clock);
+        Instant cast = Instant.parse("2026-12-09T10:00:00Z");
+
+        store.recordVote("Notch", "MinecraftVote.net", cast);
+        store.recordVote("Notch", "other.net", Instant.parse("2026-12-09T13:00:00Z"));
+        store.flush();
+        VoteStore reopened = new VoteStore(folder.resolve("votes.yml"), clock);
+        reopened.load();
+
+        LastVotes last = reopened.lastVotes("notch");
+        assertEquals(cast, last.site("minecraftvote.net"));
+        assertEquals(clock.instant(), last.site("OTHER.NET"), "a cast time in the future counts as now");
+        assertEquals(clock.instant(), last.last());
+        assertEquals(LastVotes.NEVER, reopened.lastVotes("jeb_"));
+    }
+
+    @Test
+    void forgetsSiteVotesAfterAMonthButKeepsTheLastVote(@TempDir Path folder) throws IOException {
+        MovableClock clock = new MovableClock(Instant.parse("2026-11-01T12:00:00Z"));
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), clock);
+        store.recordVote("Notch", "minecraftvote.net", clock.instant());
+
+        clock.set(Instant.parse("2026-12-09T12:00:00Z"));
+        store.flush();
+        VoteStore reopened = new VoteStore(folder.resolve("votes.yml"), clock);
+        reopened.load();
+
+        LastVotes last = reopened.lastVotes("Notch");
+        assertNull(last.site("minecraftvote.net"));
+        assertEquals(Instant.parse("2026-11-01T12:00:00Z"), last.last());
+    }
+
+    @Test
+    void readsAVotesFileFromBeforeSiteTracking(@TempDir Path folder) throws IOException {
+        Path file = folder.resolve("votes.yml");
+        Files.writeString(file, """
+                party-votes: 3
+                players:
+                  notch:
+                    total: 4
+                    month: 2
+                    month-key: '2026-12'
+                    queue: [minecraftvote.net]
+                    votifier-at: []
+                    polled-at: []
+                handled-votes: {}
+                """);
+        VoteStore store = new VoteStore(file, new MovableClock(Instant.parse("2026-12-09T12:00:00Z")));
+
+        store.load();
+
+        assertEquals(4, store.votes("Notch").total());
+        assertEquals(1, store.queueSize("Notch"));
+        assertEquals(LastVotes.NEVER, store.lastVotes("Notch"));
+        assertEquals(List.of(new TopVoter("notch", 2)), store.topThisMonth(5));
+    }
+
+    @Test
+    void writesNoSiteKeysForPlayersWithoutThem(@TempDir Path folder) throws IOException {
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        store.enqueue("notch", "a.com", 5);
+
+        store.flush();
+
+        String written = Files.readString(folder.resolve("votes.yml"));
+        assertFalse(written.contains("site-votes"));
+        assertFalse(written.contains("last-vote"));
+        assertFalse(written.contains("name:"));
+    }
+
+    @Test
+    void capsTheNumberOfSitesPerPlayer(@TempDir Path folder) {
+        MovableClock clock = new MovableClock(Instant.parse("2026-12-09T12:00:00Z"));
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), clock);
+        for (int site = 0; site < 40; site++) {
+            store.recordVote("Notch", "site" + site + ".net", clock.instant().minusSeconds(100 - site));
+        }
+
+        LastVotes last = store.lastVotes("Notch");
+        assertEquals(16, last.sites().size());
+        assertNull(last.site("site0.net"));
+        assertEquals(clock.instant().minusSeconds(61), last.site("site39.net"));
+    }
+
+    @Test
+    void ranksTopVotersOfTheCurrentMonthWithTheirOwnSpelling(@TempDir Path folder) {
+        MovableClock clock = new MovableClock(Instant.parse("2026-11-30T12:00:00Z"));
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), clock);
+        store.addVote("OldTimer", MilestonePeriod.MONTHLY);
+        store.addVote("OldTimer", MilestonePeriod.MONTHLY);
+        clock.set(Instant.parse("2026-12-09T12:00:00Z"));
+        store.addVote("Notch", MilestonePeriod.MONTHLY);
+        store.addVote("jeb_", MilestonePeriod.MONTHLY);
+        store.addVote("jeb_", MilestonePeriod.MONTHLY);
+        store.addVote("Alex", MilestonePeriod.MONTHLY);
+
+        assertEquals(List.of(new TopVoter("jeb_", 2), new TopVoter("Alex", 1)), store.topThisMonth(2));
+        assertEquals(3, store.topThisMonth(10).size(), "last month's votes do not count");
+    }
+
+    @Test
+    void keepsTheNumbersOfAQueuedVoteAcrossARestart(@TempDir Path folder) throws IOException {
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        QueuedVote numbered = new QueuedVote("minecraftvote.net", 1_700_000_000_000L,
+                new NetworkCount(5, 2, 3, true, 77L));
+        store.enqueue("Notch", numbered, 10);
+        store.enqueue("Notch", "old.net", 10);
+        store.flush();
+
+        VoteStore reopened = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        reopened.load();
+
+        assertEquals(List.of(numbered, QueuedVote.of("old.net")), reopened.drainQueuedVotes("Notch"));
+    }
+
+    @Test
+    void removesOneExactQueuedVote(@TempDir Path folder) {
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        QueuedVote first = new QueuedVote("a.net", 1L, new NetworkCount(1, 1, 1));
+        QueuedVote second = new QueuedVote("a.net", 2L, new NetworkCount(2, 2, 2));
+        store.enqueue("Notch", first, 10);
+        store.enqueue("Notch", second, 10);
+
+        store.removeQueued("Notch", second);
+
+        assertEquals(List.of(first), store.drainQueuedVotes("Notch"));
+    }
+
+    @Test
+    void aSyncForAPlayerWithoutVotesAddsNoRow(@TempDir Path folder) throws IOException {
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+
+        store.applySync(new NetworkSync("Visitor", 0, 0, 0, 0L, 0L, Map.of(), 0L, List.of()));
+        store.flush();
+
+        assertFalse(Files.readString(folder.resolve("votes.yml")).contains("visitor"));
+        assertEquals(0L, store.networkVotes(), "now part of a network");
+    }
+
+    @Test
+    void anUnchangedSyncDoesNotRewriteTheFile(@TempDir Path folder) throws IOException {
+        Path file = folder.resolve("votes.yml");
+        VoteStore store = new VoteStore(file, Clock.systemUTC());
+        long now = System.currentTimeMillis();
+        NetworkSync sync = new NetworkSync("Notch", 3, 2, 1, now / 86_400_000L, now, Map.of("a.net", now), 5L,
+                List.of());
+        store.applySync(sync);
+        store.flush();
+        Files.writeString(file, "marker");
+
+        store.applySync(sync);
+        store.flush();
+
+        assertEquals("marker", Files.readString(file));
     }
 }

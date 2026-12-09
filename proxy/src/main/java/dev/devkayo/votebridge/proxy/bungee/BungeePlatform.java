@@ -55,6 +55,12 @@ final class BungeePlatform implements Platform {
     }
 
     @Override
+    public boolean hasPermission(String player, String permission) {
+        ProxiedPlayer online = ProxyServer.getInstance().getPlayer(player);
+        return online != null && online.hasPermission(permission);
+    }
+
+    @Override
     public void sync(Runnable task) {
         // BungeeCord has no main thread, so the caller's thread is as good as any.
         task.run();

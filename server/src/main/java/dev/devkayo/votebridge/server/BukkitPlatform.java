@@ -5,6 +5,8 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import dev.devkayo.votebridge.common.Platform;
+import net.md_5.bungee.api.ChatMessageType;
+import net.md_5.bungee.api.chat.TextComponent;
 import org.bukkit.Bukkit;
 import org.bukkit.Keyed;
 import org.bukkit.Registry;
@@ -15,6 +17,9 @@ final class BukkitPlatform implements Platform {
 
     private static final float VOLUME = 1.0f;
     private static final float PITCH = 1.0f;
+    private static final int TITLE_FADE_IN = 10;
+    private static final int TITLE_STAY = 60;
+    private static final int TITLE_FADE_OUT = 20;
 
     private final JavaPlugin plugin;
     private final Scheduling scheduling;
@@ -82,6 +87,30 @@ final class BukkitPlatform implements Platform {
     @Override
     public boolean isOnline(String player) {
         return Bukkit.getPlayerExact(player) != null;
+    }
+
+    @Override
+    public boolean hasPermission(String player, String permission) {
+        Player online = Bukkit.getPlayerExact(player);
+        return online != null && online.hasPermission(permission);
+    }
+
+    @Override
+    public void sendTitle(String player, String title, String subtitle) {
+        Player online = Bukkit.getPlayerExact(player);
+        if (online != null) {
+            scheduling.forPlayer(online, () -> online.sendTitle(title, subtitle, TITLE_FADE_IN, TITLE_STAY,
+                    TITLE_FADE_OUT), 0L);
+        }
+    }
+
+    @Override
+    public void sendActionBar(String player, String text) {
+        Player online = Bukkit.getPlayerExact(player);
+        if (online != null) {
+            scheduling.forPlayer(online, () -> online.spigot().sendMessage(ChatMessageType.ACTION_BAR,
+                    TextComponent.fromLegacyText(text)), 0L);
+        }
     }
 
     @Override

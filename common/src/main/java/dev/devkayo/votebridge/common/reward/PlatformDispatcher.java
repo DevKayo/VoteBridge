@@ -17,7 +17,8 @@ public final class PlatformDispatcher implements Dispatcher {
                 try {
                     platform.runConsoleCommand(command);
                 } catch (RuntimeException error) {
-                    platform.warn("Reward command failed: " + command, error);
+                    platform.warn("A reward command failed and was skipped: " + command + ". Run it in the console"
+                            + " to see why; the rest of the reward was still handed out.", error);
                 }
             }
             if (!action.message().isEmpty()) {
@@ -26,11 +27,18 @@ public final class PlatformDispatcher implements Dispatcher {
             if (!action.broadcast().isEmpty()) {
                 platform.broadcast(action.broadcast());
             }
+            if (!action.title().isEmpty() || !action.subtitle().isEmpty()) {
+                platform.sendTitle(action.player(), action.title(), action.subtitle());
+            }
+            if (!action.actionbar().isEmpty()) {
+                platform.sendActionBar(action.player(), action.actionbar());
+            }
             if (!action.sound().isEmpty()) {
                 try {
                     platform.playSound(action.player(), action.sound());
                 } catch (RuntimeException error) {
-                    platform.warn("Unknown sound: " + action.sound(), error);
+                    platform.warn("The sound \"" + action.sound() + "\" does not exist on this server version, so"
+                            + " it was not played. Check the sound name in the reward.", error);
                 }
             }
         });

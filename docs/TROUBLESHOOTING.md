@@ -166,10 +166,31 @@ nothing, or commands fail on the proxy console.
 5. The rewards must be in the backend's `config.yml`. The proxy never sends
    commands.
 
+6. The proxy and every backend must run the same VoteBridge version. A backend
+   that is newer than the proxy refuses its votes and says so:
+   `The proxy sent a vote in the format of VoteBridge 1.1 or older ... Update the
+   proxy jar`. A backend that is older than the proxy cannot read the votes at
+   all, so the proxy logs `A backend did not confirm a forwarded vote ... Either
+   that backend runs an older VoteBridge than this proxy (update the server jar
+   there ...)`. Either way the vote is kept on the proxy and sent again, so
+   nothing is lost while you update.
+
 If the proxy logs `the backend did not confirm it`, the vote was put back in
-its queue and is resent on the player's next join. Every backend players can be
-on, including the lobby, needs the jar and the secret. Vote counts are stored
-per backend; see [How forwarding works](SETUP.md#how-forwarding-works).
+its queue and is resent on the player's next join, with the same numbers, so
+it is not counted twice. Every backend players can be on, including the lobby,
+needs the jar, the secret and the same version.
+
+Vote counts are kept by the proxy and are the same on every backend; see
+[Vote counts on a network](CONFIG.md#vote-counts-on-a-network).
+
+## /vote shows chat links instead of the menu on a network
+
+With `execute: SERVER` the proxy leaves `/vote` to the backends, so the backend
+the player is on opens its menu. The proxy only answers `/vote` itself while it
+runs the rewards on its own console: with `execute: PROXY`, or when it has no
+usable `proxy.secret` (its startup log then says so). If players still get
+chat links, check that the backend has the server jar of 1.2.0 or newer and
+that `enabled` in its `menu.yml` is `true`.
 
 ## A milestone did not fire
 

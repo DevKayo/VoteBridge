@@ -7,7 +7,7 @@ import dev.devkayo.votebridge.common.store.PlayerVotes;
 import org.bukkit.OfflinePlayer;
 import org.jetbrains.annotations.NotNull;
 
-/** %votebridge_votes%, %votebridge_votes_month% and %votebridge_queued%. */
+/** %votebridge_votes%, %votebridge_votes_month%, %votebridge_queued% and %votebridge_streak%. */
 final class VotePlaceholders extends PlaceholderExpansion {
 
     private final VoteService service;
@@ -48,6 +48,7 @@ final class VotePlaceholders extends PlaceholderExpansion {
             case "votes" -> String.valueOf(votes.total());
             case "votes_month" -> String.valueOf(votes.month());
             case "queued" -> String.valueOf(votes.queued());
+            case "streak" -> String.valueOf(votes.streak());
             default -> null;
         };
     }

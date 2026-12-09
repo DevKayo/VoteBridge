@@ -34,7 +34,8 @@ class VoteServiceTest {
         PluginConfig base = PluginConfig.defaults();
         return new PluginConfig(base.site(), base.voteLinks(), base.execute(), "", base.messages(),
                 DEFAULT, Map.of("minecraftvote.net", SITE_REWARD), milestones, party, offline,
-                base.votifier(), false);
+                base.votifier(), false,
+                base.permissionBonus(), base.streaks(), base.reminder(), base.broadcasts());
     }
 
     private static Milestones milestones() {

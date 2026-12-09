@@ -28,7 +28,8 @@ final class VelocityPlatform implements Platform {
         server.getCommandManager().executeImmediatelyAsync(server.getConsoleCommandSource(), command)
                 .whenComplete((executed, error) -> {
                     if (error != null) {
-                        logger.warn("Reward command failed: " + command, error);
+                        logger.warn("A reward command failed and was skipped: " + command + ". Run it in the console"
+                                + " to see why.", error);
                     } else if (!Boolean.TRUE.equals(executed)) {
                         logger.warn("Reward command did not run, the proxy does not know it: " + command
                                 + ". With execute: PROXY only proxy commands work here.");
@@ -64,6 +65,11 @@ final class VelocityPlatform implements Platform {
     @Override
     public boolean isOnline(String player) {
         return server.getPlayer(player).isPresent();
+    }
+
+    @Override
+    public boolean hasPermission(String player, String permission) {
+        return server.getPlayer(player).map(online -> online.hasPermission(permission)).orElse(false);
     }
 
     @Override

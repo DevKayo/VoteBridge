@@ -69,6 +69,11 @@ class ProxyForwardingIntegrationTest {
             payloads.add(payload);
             return true;
         }
+
+        @Override
+        public boolean connected(String player) {
+            return connected;
+        }
     }
 
     private static final class ProxyClock {
@@ -288,13 +293,17 @@ class ProxyForwardingIntegrationTest {
     }
 
     private static Backend backend(Path folder, String secret, String... online) throws IOException {
+        return backendWith(folder.resolve("backend"), BACKEND_CONFIG.formatted(secret), online);
+    }
+
+    private static Backend backendWith(Path folder, String yaml, String... online) throws IOException {
         TestPlatform platform = new TestPlatform();
         platform.online.addAll(List.of(online));
-        PluginConfig config = parse(BACKEND_CONFIG.formatted(secret));
-        VoteService service = new VoteService(platform, store(folder.resolve("backend")),
+        PluginConfig config = parse(yaml);
+        VoteService service = new VoteService(platform, store(folder),
                 new RewardEngine(new PlatformDispatcher(platform)), config);
         ProxyVoteReceiver receiver = new ProxyVoteReceiver(
-                platform, service::config, () -> service, folder.resolve("backend/config.yml"));
+                platform, service::config, () -> service, folder.resolve("config.yml"));
         List<byte[]> replies = new ArrayList<>();
         return new Backend(platform, service, new ProxyVoteListener(receiver, (player, ack) -> replies.add(ack)),
                 replies);

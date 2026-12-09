@@ -10,8 +10,11 @@ import java.util.function.Supplier;
 import dev.devkayo.votebridge.common.Debug;
 import dev.devkayo.votebridge.common.OncePer;
 import dev.devkayo.votebridge.common.Platform;
+import dev.devkayo.votebridge.common.VoteInput;
 import dev.devkayo.votebridge.common.VoteSink;
 import dev.devkayo.votebridge.common.config.PluginConfig;
+import dev.devkayo.votebridge.common.store.NetworkSync;
+import dev.devkayo.votebridge.common.store.PlayerVotes;
 
 /**
  * Backend side of vote forwarding. Invalid and replayed messages are dropped
@@ -19,7 +22,7 @@ import dev.devkayo.votebridge.common.config.PluginConfig;
  */
 public final class ProxyVoteReceiver {
 
-    private static final int REPLAY_MEMORY = 256;
+    private static final int REPLAY_MEMORY = 512;
     private static final long MISMATCH_MILLIS = 600_000L;
 
     private final Platform platform;
@@ -28,6 +31,7 @@ public final class ProxyVoteReceiver {
     private final Path configFile;
     private final OncePer mismatch = new OncePer(MISMATCH_MILLIS);
     private final OncePer stale = new OncePer(MISMATCH_MILLIS);
+    private final OncePer outdated = new OncePer(MISMATCH_MILLIS);
     private final Set<String> seen = new LinkedHashSet<>();
 
     private volatile boolean greeted;
@@ -46,7 +50,22 @@ public final class ProxyVoteReceiver {
         if (!ProxySecret.usable(settings.proxySecret())) {
             return;
         }
+        if (ProxyVoteMessage.isSync(data)) {
+            NetworkSync sync = ProxySyncMessage.decode(data, settings.proxySecret(), now);
+            if (sync != null && VoteInput.validPlayer(sync.player())) {
+                sink.get().applySync(sync);
+            }
+            return;
+        }
         ProxyVoteMessage.Checked checked = ProxyVoteMessage.check(data, settings.proxySecret(), now);
+        if (checked.rejected() == ProxyVoteMessage.Rejected.OLD_VERSION) {
+            if (outdated.due(now)) {
+                platform.warn("The proxy sent a vote in the format of VoteBridge 1.1 or older, so it was not"
+                        + " accepted. The proxy keeps it and sends it again later. Update the proxy jar to"
+                        + " the same version as this server; both sides have to run the same version.");
+            }
+            return;
+        }
         if (checked.rejected() == ProxyVoteMessage.Rejected.SIGNATURE) {
             if (mismatch.due(now)) {
                 platform.warn(ProxySecret.mismatchWarning(configFile));
@@ -67,8 +86,8 @@ public final class ProxyVoteReceiver {
             return;
         }
         // Repeats are acked too, so the proxy stops resending.
-        reply.accept(message.acknowledgement(settings.proxySecret()));
         if (!remember(message)) {
+            reply.accept(message.acknowledgement(settings.proxySecret(), -1, -1));
             return;
         }
         if (!greeted) {
@@ -78,8 +97,13 @@ public final class ProxyVoteReceiver {
                     + " share the same proxy.secret.");
         }
         Debug.vote(platform, settings.debug(), "the proxy", message.player(), message.site());
-        sink.get().accept(message.player(), message.site(), false,
-                Instant.ofEpochMilli(message.castAt()));
+        PlayerVotes after = PlayerVotes.NONE;
+        try {
+            after = sink.get().acceptForwarded(message.player(), message.site(),
+                    Instant.ofEpochMilli(message.castAt()), message.count());
+        } finally {
+            reply.accept(message.acknowledgement(settings.proxySecret(), after.total(), after.month()));
+        }
     }
 
     private synchronized boolean remember(ProxyVoteMessage message) {

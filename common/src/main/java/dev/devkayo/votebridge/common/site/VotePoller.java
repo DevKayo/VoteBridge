@@ -57,9 +57,12 @@ public final class VotePoller implements Runnable {
         } catch (SiteException error) {
             if (error.rejected()) {
                 stopped = true;
-                platform.info("The site rejected the API key, polling is off until the next reload.");
+                platform.info("The site rejected the API key, so votes cast while the server was down are not"
+                        + " recovered until site.key is fixed and /vb reload is run. Votifier votes keep"
+                        + " working.");
             } else {
-                failed("Site API answered with an error: " + error.getMessage());
+                failed("The site API answered with an error (" + error.getMessage() + "). Votes and rewards"
+                        + " are not affected; the next poll tries again.");
             }
         } catch (IOException | RuntimeException error) {
             failed("Could not reach the site API: " + error.getMessage());

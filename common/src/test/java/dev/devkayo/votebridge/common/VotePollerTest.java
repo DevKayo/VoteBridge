@@ -233,6 +233,7 @@ class VotePollerTest {
         PluginConfig base = PluginConfig.defaults();
         return new PluginConfig(base.site(), base.voteLinks(), base.execute(), "", base.messages(),
                 new Reward(List.of("give {player} diamond 1"), "", "", ""), Map.of(),
-                base.milestones(), base.voteParty(), base.offline(), base.votifier(), false);
+                base.milestones(), base.voteParty(), base.offline(), base.votifier(), false,
+                base.permissionBonus(), base.streaks(), base.reminder(), base.broadcasts());
     }
 }

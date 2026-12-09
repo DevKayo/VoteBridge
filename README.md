@@ -20,13 +20,26 @@ your server was offline. Without a key the plugin sends nothing anywhere.
 - Built-in Votifier listener, protocol v1 (RSA) and v2 (HMAC-SHA256). NuVotifier
   is not needed, but an existing NuVotifier install keeps working (except on
   Velocity).
-- Rewards per vote: console commands, a private message, a broadcast, a sound.
+- A vote menu: `/vote` opens a chest menu with one button per vote site and its
+  cooldown, the player's stats, the top voters and a claim button. Set up in
+  `menu.yml`, or turned off for plain chat links.
+- Rewards per vote: console commands, a private message, a broadcast, a sound,
+  a title, a subtitle and an action bar line.
+- Extras with a chance (`0.25` or `"25%"`) and a weighted `random` pool, one
+  pick per vote.
 - Different rewards per vote site, in the same config file.
+- Bonus rewards for players with a permission, for example
+  `votebridge.bonus.vip`.
 - Milestones, counted per calendar month or over all time.
+- Streaks for voting several days in a row.
 - A vote party with a shared counter.
+- Reminders for players who have not voted for a while, with clickable links.
+- A broadcast cooldown, so a player voting on five sites is announced once.
 - Offline queue with a per-player cap, handed out on join or with `/vote claim`.
 - Proxy support: take votes in on the proxy and pay out on the backend the
-  player is on, over a signed plugin message channel.
+  player is on, over a signed plugin message channel. The proxy counts every
+  vote, so totals, milestones, streaks and the vote party are the same on
+  every backend.
 - PlaceholderAPI placeholders.
 - Everything applies with `/vb reload`. Nothing needs a restart.
 
@@ -52,20 +65,23 @@ Download them from the [releases page](https://github.com/DevKayo/VoteBridge/rel
 ### Single server
 
 1. Put the server jar into `plugins/` and start the server once. The plugin
-   writes `plugins/VoteBridge/config.yml`, an RSA keypair in
-   `plugins/VoteBridge/rsa/` and a Votifier v2 token into the config.
+   writes `plugins/VoteBridge/config.yml`, `menu.yml` for the vote menu, an
+   RSA keypair in `plugins/VoteBridge/rsa/` and a Votifier v2 token into the
+   config.
 2. Open port `8192` (TCP) in your firewall and at your host. Vote sites connect
    to your server, not the other way round.
 3. In each vote site's settings for your listing, enter your address, the port,
    and either `votifier.token` from the config (Votifier 2) or the contents of
    `rsa/public.key` (Votifier 1).
-4. Set your rewards, then run `/vb reload` and `/vb test <yourname>`.
+4. Add your vote pages under `vote-links`, set your rewards, then run
+   `/vb reload` and `/vb test <yourname>`.
 
 On Velocity the data folder is `plugins/votebridge/`, in lower case.
 
 ### Proxy network
 
-1. Proxy jar on the proxy, server jar on every backend that hands out rewards.
+1. Proxy jar on the proxy, server jar on every backend players can be on. Use
+   the same VoteBridge version everywhere.
 2. Start everything once.
 3. Run `/vb proxysecret` on the proxy console and paste the value into
    `proxy.secret` on every backend. Then `/vb reload` on each backend.
@@ -74,7 +90,8 @@ On Velocity the data folder is `plugins/votebridge/`, in lower case.
 
 Do not run both jars on the same server, and put `site.key` in one config only
 (on a network, the proxy's). The same key in two places makes both poll and pays
-every vote twice. See [SETUP.md](docs/SETUP.md#a-proxy-network) for details.
+every vote twice. Rewards, milestones, streaks and the vote party are set up
+on the backends. See [SETUP.md](docs/SETUP.md#a-proxy-network) for details.
 
 ## Configuration
 
@@ -102,15 +119,20 @@ site:
 
 Commands run as console. `rewards.sites` is keyed by the service name the vote
 site sends. A listed site replaces `rewards.default` for its votes, it is not
-merged; anything not listed gets the default. The full reference, with
-recipes for money, crate keys, ranks and vote parties, is in
-[CONFIG.md](docs/CONFIG.md).
+merged; anything not listed gets the default.
+
+`config.yml` also holds `permission-bonus`, `milestones`, `streaks`,
+`vote-party`, `broadcasts`, `reminder` and all messages. The vote menu has its
+own file, `menu.yml`: buttons, slots, materials and texts. Set `enabled: false`
+there to print chat links instead. The full reference, with recipes for money,
+crate keys, ranks and vote parties, is in [CONFIG.md](docs/CONFIG.md).
 
 ## Commands and permissions
 
 | Command | Permission | Description |
 |---|---|---|
-| `/vote` | `votebridge.use` | Shows the links from `vote-links`. |
+| `/vote` | `votebridge.use` | Opens the vote menu. Prints the links from `vote-links` when the menu is off and from the console. |
+| `/vote links` | `votebridge.use` | Prints the links from `vote-links` as clickable chat links. |
 | `/vote claim` | `votebridge.use` | Hands out rewards waiting in the offline queue. |
 | `/vb reload` | `votebridge.admin` | Reloads the config, re-runs the MinecraftVote.net lookup and retries the Votifier bind. |
 | `/vb votifier` | `votebridge.admin` | Shows the intake mode, the bound address, the public key path and whether the token is set. |
@@ -118,8 +140,12 @@ recipes for money, crate keys, ranks and vote parties, is in
 | `/vb proxysecret` | `votebridge.admin` | Console only. Prints this installation's `proxy.secret`. |
 
 `votebridge.use` is granted to everyone, `votebridge.admin` to operators.
-On the proxy jar, `/vote` needs no permission on BungeeCord; on Velocity it is
-only refused where `votebridge.use` is explicitly set to false.
+Players with `votebridge.use` also get the vote reminders.
+On a network with `execute: SERVER`, the proxy leaves `/vote` to the backend
+the player is on, so players get the menu there. The proxy jar only registers
+its own `/vote` (chat links) while it runs the rewards itself; that one needs no
+permission on BungeeCord and on Velocity is only refused where
+`votebridge.use` is explicitly set to false.
 
 ## Placeholders
 
@@ -132,7 +158,8 @@ In reward commands and messages:
 | `{site}` | The service name of the vote site |
 | `{votes}` | The player's total votes |
 | `{votes_month}` | The player's votes this calendar month |
-| `{count}` | `1` in a normal reward, the step number in a milestone, the number of rewards in `messages.claimed` |
+| `{streak}` | Days in a row the player has voted (UTC days) |
+| `{count}` | `1` in a normal reward, the step number in a milestone, the number of days in a streak step, the number of rewards in `messages.claimed` |
 | `{needed}` | Votes still to go, in `vote-party.broadcast` only |
 
 `{prefix}` is not added automatically; a message has it only where you write it.
@@ -145,6 +172,40 @@ With PlaceholderAPI installed, the server jar registers:
 | `%votebridge_votes%` | Total votes |
 | `%votebridge_votes_month%` | Votes this calendar month |
 | `%votebridge_queued%` | Rewards waiting in the offline queue |
+| `%votebridge_streak%` | Days in a row the player has voted |
+
+## FAQ
+
+**Do I need NuVotifier?**
+No. The plugin speaks Votifier v1 and v2 itself. An existing NuVotifier can
+stay on Spigot, Paper and BungeeCord; on Velocity, remove it. See
+[SETUP.md](docs/SETUP.md#with-nuvotifier-already-installed).
+
+**Can I turn the menu off?**
+Yes. Set `enabled: false` in `menu.yml` and run `/vb reload`. `/vote` then
+prints the chat links. `/vote links` prints them either way.
+
+**Do Bedrock players get the menu?**
+Yes, players joining through Geyser get a working chest menu. They cannot
+click links in chat, so the message after a click shows the address as text.
+
+**How do I give a crate key, money or a rank?**
+Put the command your crate, economy or permission plugin uses into
+`commands`, with `{player}` for the name. Ready-made blocks are in the
+[reward recipes](docs/CONFIG.md#reward-recipes).
+
+**Why are my vote counts different on each server?**
+On a network, update the proxy and every backend to 1.2.0 or newer, all to the
+same version, with `execute: SERVER`. The proxy then counts every vote and the
+backends show its numbers. Older versions counted per backend.
+
+**Does the plugin send data anywhere?**
+Only with a `site.key`. It then contacts the site in `site.url` to look up your
+listing and to fetch votes cast while your server was down. Without a key it
+sends nothing.
+
+**Do I have to restart after changing the config?**
+No. `/vb reload` applies `config.yml` and `menu.yml`.
 
 ## Keep these private
 
@@ -167,8 +228,8 @@ The jars are written to `server/target/` and `proxy/target/`.
 
 ## Documentation
 
-- [Setup](docs/SETUP.md): how a vote reaches your server, first install, proxy
-  networks, moving from another vote plugin.
+- [Setup](docs/SETUP.md): first install step by step, the vote menu, proxy
+  networks, NuVotifier, moving from another vote plugin.
 - [Configuration](docs/CONFIG.md): every config key, reward recipes, examples.
 - [Troubleshooting](docs/TROUBLESHOOTING.md): sorted by symptom, plus common
   questions.

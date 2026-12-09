@@ -1,0 +1,244 @@
+# VoteBridge vote menu
+#
+# /vote opens this menu. Players see one button per vote site with a live
+# cooldown, their own vote stats, the top voters of the month and, when
+# something is waiting, a button to claim it. A click on a vote site closes the
+# menu and sends a chat message with a clickable link.
+#
+# The console and /vote links print the plain chat links from config.yml.
+# Set enabled to false to go back to chat links for everyone. Behind a proxy,
+# /vote reaches this server and opens the menu here.
+#
+# Apply changes with /vb reload. Mistakes (a wrong material, a slot outside the
+# menu) are reported in the console with the key and never break the menu.
+#
+# Colours: &a style codes and &#RRGGBB hex colours. Names and lore are never
+# italic unless you write &o. Every key and placeholder is explained in
+# docs/CONFIG.md, section "menu.yml".
+#
+# Slots count from 0, left to right, top to bottom:
+#    0  1  2  3  4  5  6  7  8
+#    9 10 11 12 13 14 15 16 17
+#   18 19 20 21 22 23 24 25 26
+#   27 28 29 30 31 32 33 34 35
+
+# true: /vote opens this menu. false: /vote prints the chat links.
+enabled: true
+
+# Title of the menu window.
+title: "&8▷ &#3B8526&lVOTE &8| Support the server"
+
+# Height of the menu, 1 to 6 rows of 9 slots.
+rows: 4
+
+# Sound names like ENTITY_PLAYER_LEVELUP or entity.player.levelup. "" for none.
+sounds:
+  open: "BLOCK_CHEST_OPEN"
+  click: "UI_BUTTON_CLICK"
+
+# Background item. material: any item, or "AIR" for nothing.
+# slots: border, all, none, or a list like [0, 1, "9-17"].
+filler:
+  material: GRAY_STAINED_GLASS_PANE
+  name: " "
+  slots: border
+
+# One button per vote site. The key (minecraftvote) is only a name for you.
+#
+#   site            the service name the vote site sends with its votes. The
+#                   cooldown counts votes from this name only. The console line
+#                   "Vote for Steve from <name>" shows it.
+#   link            the vote page. Leave it out to use the entry of vote-links
+#                   in config.yml whose address matches site; that way the link
+#                   the MinecraftVote.net key fills in is used automatically.
+#   cooldown-hours  how long after a vote the button shows a cooldown, 1 to 720.
+#   lore-ready, lore-waiting, message
+#                   optional, otherwise taken from site-defaults below.
+#
+# Placeholders: {site} {link} {link_short} {number} {status} {cooldown}
+# {last_vote} and everything listed under items.stats.
+sites:
+  minecraftvote:
+    slot: 13
+    material: GRASS_BLOCK
+    site: "minecraftvote.net"
+    name: "&#5BC236&lMINECRAFTVOTE.NET"
+    lore:
+      - "&8ᴠᴏᴛᴇ ꜱɪᴛᴇ #{number}"
+      - ""
+      - "&#5BC236Information"
+      - "&#5BC236| &7Vote once a day and get"
+      - "&#5BC236| &7your reward right away."
+      - "&#5BC236| &7Reward: &#FEE3002 Diamonds"
+
+  # A second vote site. Remove the # in front of the lines to use it, and move
+  # minecraftvote to slot 12 so both sit in the middle (three sites: 11, 13, 15).
+  # example:
+  #   slot: 14
+  #   material: EMERALD
+  #   site: "example-list.net"
+  #   link: "https://example-list.net/vote/your-server"
+  #   name: "&#5BC236&lEXAMPLE-LIST.NET"
+  #   lore:
+  #     - "&8ᴠᴏᴛᴇ ꜱɪᴛᴇ #{number}"
+  #     - ""
+  #     - "&#5BC236Information"
+  #     - "&#5BC236| &7Every vote helps the server grow."
+  #     - "&#5BC236| &7Reward: &#FEE3001 Diamond"
+
+# Shared by every site button that does not set its own.
+site-defaults:
+  cooldown-hours: 24
+  # Added below the lore while the player can vote on that site.
+  lore-ready:
+    - ""
+    - "{status}"
+    - ""
+    - "&#FEE300▷ &#FEE300&l&nCLICK&r &#FEE300for the vote link"
+  # Added below the lore during the cooldown, or while the link is missing.
+  lore-waiting:
+    - ""
+    - "{status}"
+    - "&8Last vote: {last_vote}"
+  # Sent when the button is clicked. Lines with {link} or {link_short} open the
+  # vote page when clicked. Bedrock players cannot click, so keep the address
+  # visible in the text.
+  message:
+    - ""
+    - " &#5BC236&l★ &7▷ &#5BC236&lVOTE"
+    - ""
+    - " &7Thanks for supporting the server! Every vote"
+    - " &7helps new players find us and earns you a reward."
+    - ""
+    - " &#5BC236▶ &fLink: &#5BC236&n{link_short}"
+    - ""
+
+items:
+  # Your own numbers. Placeholders, usable in every item of the menu:
+  #   {player} {votes} {votes_month} {queued} {last_vote} {status}
+  #   {milestone_votes} {milestone_next} {milestone_left} {milestone_bar} {milestone_percent}
+  #   {party_votes} {party_needed} {party_left} {party_bar} {party_percent}
+  # A lore line that is only {milestone_lines}, {party_lines} or {queued_lines}
+  # is replaced by the block of that name below, or removed when it does not
+  # apply (milestones or vote party off, nothing queued).
+  stats:
+    slot: 22
+    material: PLAYER_HEAD
+    viewer-head: true
+    name: "&#5BC236&lYOUR VOTES"
+    lore:
+      - "&8ᴠᴏᴛᴇ ꜱᴛᴀᴛꜱ"
+      - ""
+      - "&#5BC236Information"
+      - "&#5BC236| &7Total votes: &f{votes}"
+      - "&#5BC236| &7This month: &f{votes_month}"
+      - "&#5BC236| &7Last vote: {last_vote}"
+      - "&#5BC236| {status}"
+      - "{milestone_lines}"
+      - "{party_lines}"
+      - "{queued_lines}"
+    milestone-lines:
+      - ""
+      - "&#FEE300Next milestone"
+      - "&#FEE300| &f{milestone_votes}&7/&f{milestone_next} {milestone_bar}"
+      - "&#FEE300| &7{milestone_left} more to go"
+    milestone-done-lines:
+      - ""
+      - "&#FEE300Milestones"
+      - "&#FEE300| &7All reached. Well done!"
+    party-lines:
+      - ""
+      - "&#FEE300Vote party"
+      - "&#FEE300| &f{party_votes}&7/&f{party_needed} {party_bar}"
+      - "&#FEE300| &7{party_left} votes until the party starts"
+    queued-lines:
+      - ""
+      - "&#FEE300| &7Rewards waiting: &f{queued}"
+
+  # The players with the most votes this month. size: 1 to 10.
+  # In entry, {player} and {votes} are the listed voter's, {rank} is the place
+  # and {rank_color} the matching entry of rank-colors (the last one repeats).
+  top-voters:
+    slot: 20
+    material: GOLD_BLOCK
+    size: 5
+    name: "&#FEE300&lTOP VOTERS"
+    lore:
+      - "&8ᴛʜɪꜱ ᴍᴏɴᴛʜ"
+      - ""
+      - "{top_lines}"
+      - ""
+      - "&7Your votes this month: &f{votes_month}"
+    entry: "{rank_color}#{rank} &f{player} &8» &7{votes}"
+    rank-colors: ["&#FEE300", "&#D9DEE3", "&#E39A5B", "&7"]
+    empty: "&7Nobody has voted this month yet."
+
+  # Only shown while rewards wait in the offline queue. A click claims them,
+  # like /vote claim.
+  claim:
+    slot: 24
+    material: CHEST
+    glow: true
+    name: "&#FEE300&lCLAIM REWARDS"
+    lore:
+      - "&8ʀᴇᴡᴀʀᴅꜱ"
+      - ""
+      - "&#FEE300| &7Waiting for you: &f{queued}"
+      - ""
+      - "&#FEE300▷ &#FEE300&l&nCLICK&r &#FEE300to claim them"
+
+  close:
+    slot: 31
+    material: BARRIER
+    name: "&#FF5B5B&lCLOSE"
+
+# Your own items: decoration, or buttons that run commands.
+#   slot or slots   one slot, or a list like [0, 1, "9-17"]
+#   commands        run on click, without the slash. {player} is the clicker.
+#   run-as          PLAYER (default) or CONSOLE
+#   close           true closes the menu on click
+custom-items:
+  corners:
+    material: LIME_STAINED_GLASS_PANE
+    name: " "
+    slots: [0, 1, 9, 7, 8, 17, 18, 27, 28, 26, 34, 35]
+
+  # A button that opens another plugin's menu, for example a vote shop.
+  # shop:
+  #   slot: 30
+  #   material: EMERALD
+  #   name: "&#FEE300&lVOTE SHOP"
+  #   lore:
+  #     - "&7Spend your vote coins."
+  #   commands: ["shop vote"]
+  #   run-as: PLAYER
+  #   close: true
+
+# Texts used by several items. {prefix} is messages.prefix from config.yml.
+texts:
+  status-ready: "&#5BC236✔ &fReady to vote!"
+  # {time}
+  status-cooldown: "&#FF5B5B✗ &fCooldown: &#FF5B5B{time}"
+  status-no-link: "&#FF5B5B✗ &fLink not set up yet"
+  # {time}
+  last-vote: "&f{time} ago"
+  last-vote-never: "&fnever"
+  # Chat message for a site button without a link. {site}
+  no-link: "{prefix}&#FF5B5BThe vote link for &f{site} &#FF5B5Bis not set up yet."
+  # Shown when hovering over the link in chat. {site} {link}
+  link-hover: "&#5BC236Click to open the vote page"
+
+# How durations are written. The largest unit that is not zero is used.
+# {days} {hours} {minutes} {seconds}
+time:
+  days: "{days}d {hours}h"
+  hours: "{hours}h {minutes}m"
+  minutes: "{minutes}m"
+  seconds: "{seconds}s"
+
+# {milestone_bar} and {party_bar}. length: 1 to 40.
+progress-bar:
+  length: 10
+  symbol: "■"
+  filled: "&#5BC236"
+  empty: "&8"

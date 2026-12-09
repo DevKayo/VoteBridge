@@ -1,53 +1,62 @@
-# VoteBridge configuration
+# ============================================================================
+#  VoteBridge (proxy)
+# ============================================================================
 #
-# Works out of the box. On first start the plugin generates the votifier token
-# and the proxy secret and writes them into this file.
+# Quick start (3 steps)
 #
-# With execute: SERVER, copy proxy.secret to every backend server. Run
-# /vb proxysecret on this console to see it.
+#   1. Open port 8192 (TCP) on this proxy in your firewall and at your host.
+#      Vote sites connect to the proxy to deliver votes.
+#   2. On each vote site, enter the proxy's address, port 8192 and the token
+#      below (votifier.token). Sites that ask for a "public key" get the
+#      contents of plugins/VoteBridge/rsa/public.key.
+#   3. Run /vb proxysecret on this console and paste the value into
+#      proxy.secret in plugins/VoteBridge/config.yml on every backend server,
+#      set votifier.mode: "OFF" there and run /vb reload on each.
 #
-# The plugin has its own Votifier listener, so NuVotifier is not required.
-# Votes cast while the server was offline are picked up from the site API.
+# With execute: SERVER (the default) the proxy counts every vote and the
+# backend the player is on hands out the rewards, so the rewards, milestones,
+# streaks and vote party are set up in the backends' config.yml. Vote counts,
+# milestones and the vote party are the same on every backend.
 #
-# Colors use & codes.
+# Every change applies with /vb reload, nothing needs a restart.
+# Colours: &a style codes and &#RRGGBB hex colours. A message set to "" is
+# switched off. Every key is explained in docs/CONFIG.md.
 
-# Log every vote and every rejected connection. Secrets are never logged.
-debug: false
 
-# Connection to a vote site that supports the MinecraftVote.net plugin API.
-# Get the key from your server settings on the site and keep it private.
-# With a key set, your server and rank are logged on start and the example
-# vote link below is replaced with your real one.
-site:
-  enabled: true
-  url: "https://minecraftvote.net"
-  key: ""
-  # Minimum 60.
-  poll-seconds: 300
+# ----------------------------------------------------------------------------
+#  Receiving votes
+# ----------------------------------------------------------------------------
 
-# Vote intake mode:
-#   SELF        built-in Votifier listener
-#   NUVOTIFIER  use an installed NuVotifier
-#   OFF         no intake
-#   AUTO        NUVOTIFIER if installed, otherwise SELF
-#
-# token: paste this into your server settings on the vote site. Generated on
-# first start if empty. Keep it private.
-# Sites that still use Votifier v1 need plugins/VoteBridge/rsa/public.key.
+# How votes come in.
+#   AUTO        NuVotifier if it is installed (BungeeCord only), otherwise the built-in listener
+#   SELF        always the built-in listener
+#   NUVOTIFIER  read votes from an installed NuVotifier (BungeeCord only)
+#   OFF         take no votes
+# token: what you paste into the vote site's form. Generated on first start.
+# Keep it private.
 votifier:
   mode: AUTO
   host: "0.0.0.0"
   port: 8192
   token: ""
 
-# Links shown by /vote, one per vote site. The example link is replaced once
-# site.key is set; links you add yourself are left alone.
+# MinecraftVote.net plugin API (optional). Put the key here on the proxy, not
+# on the backends, or every missed vote is paid twice.
+#   poll-seconds  how often to ask for missed votes, 60 or more (default 300)
+site:
+  enabled: true
+  url: "https://minecraftvote.net"
+  key: ""
+  poll-seconds: 300
+
+# Your vote pages, one per vote site, shown by /vote on the proxy.
 vote-links:
   - "https://minecraftvote.net/vote/your-server"
 
 # Where rewards run:
-#   PROXY   on this proxy's console
-#   SERVER  forwarded to the backend server the player is on
+#   SERVER  the proxy counts the vote and sends it to the backend the player is
+#           on, which hands out its own rewards (default)
+#   PROXY   rewards run on this proxy's console; only proxy commands work
 execute: SERVER
 
 # Required for execute: SERVER. Must be identical here and in
@@ -56,93 +65,107 @@ execute: SERVER
 proxy:
   secret: ""
 
-# All messages. {prefix} is only inserted where you write it.
-# Colours: &a style codes and &#RRGGBB hex colours (1.16 and newer).
-# Set a message to "" to turn it off.
-messages:
-  prefix: "&#5BC236&lVOTE &8▷ &7"
-  # no placeholders
-  links-header: "{prefix}Vote for us and get rewards:"
-  # {link}
-  links-entry: " &8• &#5BC236{link}"
-  # no placeholders
-  links-empty: "{prefix}No vote links are set up yet."
-  # {player} {site} {votes} {votes_month}
-  thanks: "{prefix}Thanks for voting, &f{player}&7!"
-  # {player} {site}
-  queued: "{prefix}Your vote was saved. You get the reward when you join."
-  # {count}
-  claimed: "{prefix}Rewards handed out: &#5BC236{count}"
-  # no placeholders
-  nothing-queued: "{prefix}Nothing waiting for you."
-  # {player} {site} - shown when vote-party.votes-needed is reached
-  party-started: "{prefix}&#FEE300&lVOTE PARTY! &7Thanks for voting, everybody."
-  # no placeholders
-  no-permission: "{prefix}&#FF5B5BYou may not do that."
-  # no placeholders
-  console-only: "{prefix}&#FF5B5BThis only works from the console."
-  # {player}
-  player-not-found: "{prefix}&#FF5B5BThat does not look like a player name: &f{player}"
-  # no placeholders
-  usage: "{prefix}&f/vb reload &8| &f/vb test <player> [site] &8| &f/vb votifier &8| &f/vb proxysecret"
-  # no placeholders
-  reloaded: "{prefix}Config reloaded."
-  # no placeholders - the log says what was wrong
-  reload-failed: "{prefix}&#FF5B5BConfig not loaded, the log says why."
-  # {player} {site}
-  test-sent: "{prefix}Test vote for &f{player} &7on &#5BC236{site}&7."
-  # no placeholders - one votifier-entry line follows per value
-  votifier-header: "{prefix}Vote intake:"
-  # {label} {value} - one line per value of /vb votifier
-  votifier-entry: " &8• &7{label}: &f{value}"
-  # labels for /vb votifier
-  votifier-label-mode: "Mode"
-  votifier-label-listening: "Listening"
-  votifier-label-key: "Public key"
-  votifier-label-token: "Token"
-  # no placeholders
-  proxysecret-header: "{prefix}proxy.secret of this proxy:"
-  # {secret}
-  proxysecret: "&f{secret}"
-  # no placeholders
-  proxysecret-hint: "&7Put this exact value into proxy.secret in plugins/VoteBridge/config.yml on every backend server. It has to be identical everywhere."
-  # no placeholders
-  proxysecret-missing: "{prefix}&#FF5B5BThere is no proxy.secret yet. The proxy log says why."
+# Log every vote and every refused connection in detail. Secrets are never logged.
+debug: false
 
-# Only used with execute: PROXY. Placeholders for commands, message and broadcast:
-#   {prefix} {player} {site} {votes} {votes_month} {count}
-# Sounds are not supported on a proxy.
+
+# ----------------------------------------------------------------------------
+#  Rewards, only used with execute: PROXY
+# ----------------------------------------------------------------------------
+# Same keys as on a server (docs/CONFIG.md), without sound, title and actionbar.
+# Placeholders: {prefix} {player} {site} {votes} {votes_month} {streak}
 rewards:
   default:
     commands: ["give {player} diamond 1"]
     message: "{prefix}You got &#FEE3001 Diamond &7for voting on &f{site}&7. Thank you!"
     broadcast: "{prefix}&f{player} &7voted on &#5BC236{site} &7and got a reward. &8» &f/vote"
-  # Per-site rewards, keyed by the service name the site sends. Other sites
-  # get the default reward.
   sites:
     "minecraftvote.net":
       commands: ["give {player} diamond 2"]
       message: "{prefix}You got &#FEE3002 Diamonds &7for voting on &#5BC236MinecraftVote.net&7. Thank you!"
 
-# Only used with execute: PROXY. Extra rewards when a player reaches a vote
-# count. Same placeholders as rewards; {count} is the step reached.
+# Extra rewards for players with a permission, on top of the normal reward.
+permission-bonus: {}
+
+# enabled: false switches vote broadcasts off; cooldown-seconds keeps a
+# player's further votes quiet for that long after one announcement.
+broadcasts:
+  enabled: true
+  cooldown-seconds: 300
+
+# Extra rewards at a number of votes. period: MONTHLY or TOTAL. {count} is the step.
 milestones:
   enabled: true
   period: MONTHLY
   steps:
-    5: { commands: ["give {player} gold_ingot 5"], message: "{prefix}&#FEE300★ &7Milestone reached: &f5 votes &7this month!" }
-    25: { commands: ["give {player} diamond_block 1"], message: "{prefix}&#FEE300★ &7Milestone reached: &f25 votes &7this month!" }
+    5:
+      commands: ["give {player} gold_ingot 5"]
+      message: "{prefix}&#FEE300★ &7Milestone reached: &f5 votes &7this month!"
+    25:
+      commands: ["give {player} diamond_block 1"]
+      message: "{prefix}&#FEE300★ &7Milestone reached: &f25 votes &7this month!"
 
-# Only used with execute: PROXY. Runs commands when the network reaches
-# votes-needed votes. broadcast is the progress message ({needed} = votes
-# left); the start message is messages.party-started.
+# Rewards for voting several days in a row (UTC days). {count} is the number of days.
+streaks:
+  enabled: false
+  steps: {}
+
+# Runs commands once all players together reach votes-needed votes.
+# broadcast: progress line, {needed} = votes still missing.
 vote-party:
   enabled: false
   votes-needed: 50
   commands: ["say Vote party!"]
   broadcast: "{prefix}&#FEE300Vote party &7in &f{needed} &7votes. &8» &f/vote"
 
-# Rewards for offline players are kept until they join or run /vote claim.
+
+# ----------------------------------------------------------------------------
+#  Offline players
+# ----------------------------------------------------------------------------
+# Votes for players who are not on a backend server wait on the proxy until
+# they join one.
 offline:
   queue: true
   max-per-player: 50
+
+
+# ----------------------------------------------------------------------------
+#  Messages
+# ----------------------------------------------------------------------------
+messages:
+  prefix: "&#5BC236&lVOTE &8▷ &7"
+  # /vote. No placeholders, {link} in links-entry.
+  links-header: "{prefix}Vote for us and get a reward for every vote:"
+  links-entry: " &8• &#5BC236&n{link}"
+  links-empty: "{prefix}There are no vote links yet. Ask an admin to add them."
+  # {player} {site} {votes} {votes_month} {streak}
+  thanks: "{prefix}Thanks for voting, &f{player}&7!"
+  # {player} {site}
+  queued: "{prefix}Your vote was saved. Your reward is waiting for you when you join."
+  # {count}
+  claimed: "{prefix}&#5BC236{count} &7waiting reward(s) handed out. Enjoy!"
+  nothing-queued: "{prefix}There is nothing waiting for you right now."
+  # {player} {site}
+  party-started: "{prefix}&#FEE300&lVOTE PARTY! &7Thanks for voting, everybody."
+  no-permission: "{prefix}&#FF5B5BYou do not have permission to do that."
+  players-only: "{prefix}&#FF5B5BOnly players can do that."
+  console-only: "{prefix}&#FF5B5BThis only works from the proxy console."
+  # {player}
+  player-not-found: "{prefix}&#FF5B5BThat is not a valid player name: &f{player}"
+  usage: "{prefix}&f/vb reload &8• &f/vb test <player> [site] &8• &f/vb votifier &8• &f/vb proxysecret"
+  reloaded: "{prefix}config.yml reloaded."
+  reload-failed: "{prefix}&#FF5B5Bconfig.yml was not loaded. The console says why."
+  # {player} {site}
+  test-sent: "{prefix}Test vote sent for &f{player} &7from &#5BC236{site}&7."
+  votifier-header: "{prefix}How votes come in:"
+  # {label} {value}
+  votifier-entry: " &8• &7{label}: &f{value}"
+  votifier-label-mode: "Mode"
+  votifier-label-listening: "Listening on"
+  votifier-label-key: "Public key"
+  votifier-label-token: "Token"
+  proxysecret-header: "{prefix}proxy.secret of this proxy:"
+  # {secret}
+  proxysecret: "&f{secret}"
+  proxysecret-hint: "&7Put this exact value into proxy.secret in plugins/VoteBridge/config.yml on every backend server. It has to be identical everywhere."
+  proxysecret-missing: "{prefix}&#FF5B5BThere is no proxy.secret yet. The console says why."
