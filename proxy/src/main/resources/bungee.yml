@@ -1,0 +1,7 @@
+name: VoteBridge
+version: '${project.version}'
+main: dev.devkayo.votebridge.proxy.bungee.BungeePlugin
+author: DevKayo
+description: Rewards players for voting on any server list.
+softDepends:
+  - NuVotifier

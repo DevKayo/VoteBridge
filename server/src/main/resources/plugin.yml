@@ -1,0 +1,24 @@
+name: VoteBridge
+version: '${project.version}'
+main: dev.devkayo.votebridge.server.VoteBridgePlugin
+api-version: '1.20'
+folia-supported: true
+description: Rewards players for voting on any server list.
+website: https://minecraftvote.net
+authors: [DevKayo]
+softdepend: [Votifier, PlaceholderAPI]
+commands:
+  vote:
+    description: Shows the vote links, '/vote claim' hands out waiting rewards.
+    usage: /vote [claim]
+  votebridge:
+    aliases: [vb]
+    description: Reloads the config, sends a test vote, shows the votifier status or the proxy secret.
+    usage: /vb <reload|test|votifier|proxysecret>
+permissions:
+  votebridge.use:
+    description: Use /vote and /vote claim.
+    default: true
+  votebridge.admin:
+    description: Use /vb.
+    default: op

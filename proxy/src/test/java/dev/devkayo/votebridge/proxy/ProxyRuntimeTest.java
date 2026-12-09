@@ -1,0 +1,128 @@
+package dev.devkayo.votebridge.proxy;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import dev.devkayo.votebridge.common.Platform;
+import dev.devkayo.votebridge.common.proxy.ForwardSender;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+class ProxyRuntimeTest {
+
+    private static final String CONFIG = """
+            debug: false
+            site:
+              enabled: false
+            votifier:
+              mode: OFF
+              token: "already-set"
+            execute: SERVER
+            rewards:
+              default:
+                commands: ["proxy-reward {player} {site}"]
+            """;
+
+    @Test
+    void emptySecretFallsBackToProxyRewards(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("config.yml"), CONFIG);
+        // A directory in the way makes writing the generated secret fail, so it stays empty.
+        Files.createDirectory(folder.resolve("config.yml.new"));
+        Recorder platform = new Recorder();
+        Sender sender = new Sender();
+        ProxyRuntime runtime = new ProxyRuntime(platform, folder, "1.0.0", sender, false);
+
+        runtime.start();
+        try {
+            assertTrue(runtime.config().proxySecret().isEmpty(), runtime.config().proxySecret());
+
+            String warning = platform.notes.stream()
+                    .filter(note -> note.contains("execute is SERVER"))
+                    .findFirst()
+                    .orElseThrow();
+            assertTrue(warning.contains("no vote is lost"), warning);
+            assertTrue(warning.contains(folder.resolve("config.yml").toString()), warning);
+            assertTrue(platform.notes.stream().anyMatch(note -> note.contains("nothing is forwarded")),
+                    platform.notes.toString());
+
+            platform.online.add("Notch");
+            runtime.sink().accept("Notch", "some-list.com", true, Instant.now());
+
+            assertEquals(List.of("proxy-reward Notch some-list.com"), platform.commands);
+            assertTrue(sender.calls.isEmpty(), sender.calls.toString());
+        } finally {
+            runtime.stop();
+        }
+    }
+
+    private static final class Sender implements ForwardSender {
+
+        final List<String> calls = new ArrayList<>();
+
+        @Override
+        public boolean send(String player, String channel, byte[] payload) {
+            calls.add(player + " on " + channel);
+            return true;
+        }
+    }
+
+    private static final class Recorder implements Platform {
+
+        final List<String> commands = new ArrayList<>();
+        final List<String> notes = new ArrayList<>();
+        final List<String> online = new ArrayList<>();
+
+        @Override
+        public void runConsoleCommand(String command) {
+            commands.add(command);
+        }
+
+        @Override
+        public void sendMessage(String player, String message) {
+        }
+
+        @Override
+        public void broadcast(String message) {
+        }
+
+        @Override
+        public void playSound(String player, String sound) {
+        }
+
+        @Override
+        public boolean isOnline(String player) {
+            return online.contains(player);
+        }
+
+        @Override
+        public void sync(Runnable task) {
+            task.run();
+        }
+
+        @Override
+        public void async(Runnable task) {
+            task.run();
+        }
+
+        @Override
+        public Cancellable repeatAsync(Runnable task, long delaySeconds, long periodSeconds) {
+            return () -> {
+            };
+        }
+
+        @Override
+        public void info(String message) {
+            notes.add(message);
+        }
+
+        @Override
+        public void warn(String message, Throwable error) {
+            notes.add(message);
+        }
+    }
+}
