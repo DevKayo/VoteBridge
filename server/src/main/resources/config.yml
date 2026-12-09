@@ -49,71 +49,72 @@ proxy:
   secret: ""
 
 # All messages. {prefix} is only inserted where you write it.
+# Colours: &a style codes and &#RRGGBB hex colours (1.16 and newer).
 # Set a message to "" to turn it off.
 messages:
-  prefix: "&a[Vote] &f"
+  prefix: "&#5BC236&lVOTE &8▷ &7"
   # no placeholders
-  links-header: "{prefix}&aVote for us and get rewards:"
+  links-header: "{prefix}Vote for us and get rewards:"
   # {link}
-  links-entry: "&f- &b{link}"
+  links-entry: " &8• &#5BC236{link}"
   # no placeholders
-  links-empty: "{prefix}&eNo vote links are set up yet."
+  links-empty: "{prefix}No vote links are set up yet."
   # {player} {site} {votes} {votes_month}
-  thanks: "{prefix}&aThanks for voting, &f{player}&a!"
+  thanks: "{prefix}Thanks for voting, &f{player}&7!"
   # {player} {site}
-  queued: "{prefix}&aYour vote was saved. You get the reward when you join."
+  queued: "{prefix}Your vote was saved. You get the reward when you join."
   # {count}
-  claimed: "{prefix}&aRewards handed out: &f{count}"
+  claimed: "{prefix}Rewards handed out: &#5BC236{count}"
   # no placeholders
-  nothing-queued: "{prefix}&eNothing waiting for you."
+  nothing-queued: "{prefix}Nothing waiting for you."
   # {player} {site} - shown when vote-party.votes-needed is reached
-  party-started: "{prefix}&6Vote party! Thanks for voting, everybody."
+  party-started: "{prefix}&#FEE300&lVOTE PARTY! &7Thanks for voting, everybody."
   # no placeholders
-  no-permission: "{prefix}&cYou may not do that."
+  no-permission: "{prefix}&#FF5B5BYou may not do that."
   # no placeholders
-  console-only: "{prefix}&cThis only works from the console."
+  console-only: "{prefix}&#FF5B5BThis only works from the console."
   # {player}
-  player-not-found: "{prefix}&cThat does not look like a player name: &f{player}"
+  player-not-found: "{prefix}&#FF5B5BThat does not look like a player name: &f{player}"
   # no placeholders
-  usage: "{prefix}&7/vb reload &8| &7test <player> [site] &8| &7votifier &8| &7proxysecret"
+  usage: "{prefix}&f/vb reload &8| &f/vb test <player> [site] &8| &f/vb votifier &8| &f/vb proxysecret"
   # no placeholders
-  reloaded: "{prefix}&aConfig reloaded."
+  reloaded: "{prefix}Config reloaded."
   # no placeholders - the log says what was wrong
-  reload-failed: "{prefix}&cConfig not loaded, the log says why."
+  reload-failed: "{prefix}&#FF5B5BConfig not loaded, the log says why."
   # {player} {site}
-  test-sent: "{prefix}&aTest vote for &f{player} &aon &f{site}&a."
+  test-sent: "{prefix}Test vote for &f{player} &7on &#5BC236{site}&7."
   # no placeholders - one votifier-entry line follows per value
-  votifier-header: "{prefix}&aVote intake:"
+  votifier-header: "{prefix}Vote intake:"
   # {label} {value} - one line per value of /vb votifier
-  votifier-entry: "&7{label}: &f{value}"
+  votifier-entry: " &8• &7{label}: &f{value}"
   # labels for /vb votifier
   votifier-label-mode: "Mode"
   votifier-label-listening: "Listening"
   votifier-label-key: "Public key"
   votifier-label-token: "Token"
   # no placeholders
-  proxysecret-header: "{prefix}&aproxy.secret of this server:"
+  proxysecret-header: "{prefix}proxy.secret of this server:"
   # {secret}
   proxysecret: "&f{secret}"
   # no placeholders
   proxysecret-hint: "&7Put this exact value into proxy.secret in plugins/VoteBridge/config.yml on every backend server. It has to be identical everywhere."
   # no placeholders
-  proxysecret-missing: "{prefix}&cThere is no proxy.secret yet. The server log says why."
+  proxysecret-missing: "{prefix}&#FF5B5BThere is no proxy.secret yet. The server log says why."
 
 # Placeholders for commands, message and broadcast:
 #   {prefix} {player} {site} {votes} {votes_month} {count}
 rewards:
   default:
     commands: ["give {player} diamond 1"]
-    message: "{prefix}&aYou got &f1 diamond &afor voting on &f{site}&a."
-    broadcast: "{prefix}&f{player} &avoted on &f{site}&a!"
+    message: "{prefix}You got &#FEE3001 Diamond &7for voting on &f{site}&7. Thank you!"
+    broadcast: "{prefix}&f{player} &7voted on &#5BC236{site} &7and got a reward. &8» &f/vote"
     sound: "ENTITY_PLAYER_LEVELUP"
   # Per-site rewards, keyed by the service name the site sends. Other sites
   # get the default reward.
   sites:
     "minecraftvote.net":
       commands: ["give {player} diamond 2"]
-      message: "{prefix}&aDouble reward on MinecraftVote.net!"
+      message: "{prefix}You got &#FEE3002 Diamonds &7for voting on &#5BC236MinecraftVote.net&7. Thank you!"
 
 # Extra rewards when a player reaches a vote count. Same placeholders as
 # rewards; {count} is the step reached.
@@ -121,8 +122,8 @@ milestones:
   enabled: true
   period: MONTHLY
   steps:
-    5: { commands: ["give {player} gold_ingot 5"], message: "{prefix}&6Milestone: &f5 votes&6!" }
-    25: { commands: ["give {player} diamond_block 1"], message: "{prefix}&6Milestone: &f25 votes&6!" }
+    5: { commands: ["give {player} gold_ingot 5"], message: "{prefix}&#FEE300★ &7Milestone reached: &f5 votes &7this month!" }
+    25: { commands: ["give {player} diamond_block 1"], message: "{prefix}&#FEE300★ &7Milestone reached: &f25 votes &7this month!" }
 
 # Runs commands when the server reaches votes-needed votes. broadcast is the
 # progress message ({needed} = votes left); the start message is
@@ -131,7 +132,7 @@ vote-party:
   enabled: false
   votes-needed: 50
   commands: ["say Vote party!"]
-  broadcast: "{prefix}&6Vote party! &f{needed} &6votes to go."
+  broadcast: "{prefix}&#FEE300Vote party &7in &f{needed} &7votes. &8» &f/vote"
 
 # Rewards for offline players are kept until they join or run /vote claim.
 offline:

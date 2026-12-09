@@ -134,7 +134,7 @@ class VoteServiceTest {
         fixture.service().accept("Notch", "MinecraftVote.net", false, Instant.now());
 
         assertEquals(
-                List.of("Notch: §a[Vote] §f§aThanks for voting, §fNotch§a!"),
+                List.of("Notch: " + Text.color("&#5BC236&lVOTE &8▷ &7Thanks for voting, &fNotch&7!")),
                 fixture.platform().messages);
     }
 
@@ -166,7 +166,7 @@ class VoteServiceTest {
         fixture.service().accept("Notch", "a.com", true, Instant.now());
         assertTrue(fixture.platform().commands.contains("say party"));
         assertEquals(2, fixture.platform().broadcasts.size(), fixture.platform().broadcasts.toString());
-        assertTrue(fixture.platform().broadcasts.get(1).contains("Vote party!"),
+        assertTrue(fixture.platform().broadcasts.get(1).contains("VOTE PARTY!"),
                 fixture.platform().broadcasts.toString());
     }
 

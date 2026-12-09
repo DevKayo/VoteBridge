@@ -10,7 +10,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
-import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import dev.devkayo.votebridge.proxy.ProxyRuntime;
 
 /** {@code /vote}, {@code /vote claim} and {@code /vb} on Velocity. */
@@ -50,7 +49,7 @@ final class VelocityCommands {
 
     private static void sendText(CommandSource source, String legacy) {
         if (!legacy.isEmpty()) {
-            source.sendMessage(LegacyComponentSerializer.legacySection().deserialize(legacy));
+            source.sendMessage(VelocityPlatform.LEGACY.deserialize(legacy));
         }
     }
 

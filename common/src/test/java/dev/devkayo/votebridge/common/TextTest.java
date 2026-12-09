@@ -32,6 +32,21 @@ class TextTest {
     }
 
     @Test
+    void translatesHexColours() {
+        assertEquals("§x§5§b§c§2§3§6Vote §7now", Text.color("&#5BC236Vote &7now"));
+    }
+
+    @Test
+    void leavesBrokenHexAlone() {
+        assertEquals("&#5BC2 &#zzzzzz", Text.color("&#5BC2 &#zzzzzz"));
+    }
+
+    @Test
+    void stripsHexColours() {
+        assertEquals("VOTE ▷ ok", Text.strip("&#5BC236&lVOTE &8▷ &7ok"));
+    }
+
+    @Test
     void keepsUnknownAmpersandSequences() {
         assertEquals("Tom & Jerry", Text.color("Tom & Jerry"));
     }

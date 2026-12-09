@@ -241,6 +241,8 @@ Every text the plugin sends. Missing keys fall back to the default.
 - `""` switches a message off.
 - Colours use `&` codes: `&0` to `&f`, `&l` bold, `&o` italic, `&n` underline,
   `&m` strikethrough, `&r` reset. Any other `&` is left as is.
+- Hex colours work as `&#RRGGBB`, for example `&#5BC236`. Clients on 1.16 and
+  newer show the exact colour, older ones the nearest of the 16 classic colours.
 
 | Key | Placeholders | Used for |
 |---|---|---|
@@ -280,13 +282,13 @@ compared with what you entered at the vote site.
 rewards:
   default:
     commands: ["give {player} diamond 1"]
-    message: "{prefix}&aYou got &f1 diamond &afor voting on &f{site}&a."
-    broadcast: "{prefix}&f{player} &avoted on &f{site}&a!"
+    message: "{prefix}You got &#FEE3001 Diamond &7for voting on &f{site}&7. Thank you!"
+    broadcast: "{prefix}&f{player} &7voted on &#5BC236{site} &7and got a reward. &8» &f/vote"
     sound: "ENTITY_PLAYER_LEVELUP"
   sites:
     "minecraftvote.net":
       commands: ["give {player} diamond 2"]
-      message: "{prefix}&aDouble reward on MinecraftVote.net!"
+      message: "{prefix}You got &#FEE3002 Diamonds &7for voting on &#5BC236MinecraftVote.net&7. Thank you!"
 ```
 
 | Key | Type | Description |
@@ -325,8 +327,8 @@ milestones:
   enabled: true
   period: MONTHLY
   steps:
-    5: { commands: ["give {player} gold_ingot 5"], message: "{prefix}&6Milestone: &f5 votes&6!" }
-    25: { commands: ["give {player} diamond_block 1"], message: "{prefix}&6Milestone: &f25 votes&6!" }
+    5: { commands: ["give {player} gold_ingot 5"], message: "{prefix}&#FEE300★ &7Milestone reached: &f5 votes &7this month!" }
+    25: { commands: ["give {player} diamond_block 1"], message: "{prefix}&#FEE300★ &7Milestone reached: &f25 votes &7this month!" }
 ```
 
 | Key | Default | Description |
@@ -354,7 +356,7 @@ vote-party:
   enabled: false
   votes-needed: 50
   commands: ["say Vote party!"]
-  broadcast: "{prefix}&6Vote party! &f{needed} &6votes to go."
+  broadcast: "{prefix}&#FEE300Vote party &7in &f{needed} &7votes. &8» &f/vote"
 ```
 
 | Key | Default | Description |

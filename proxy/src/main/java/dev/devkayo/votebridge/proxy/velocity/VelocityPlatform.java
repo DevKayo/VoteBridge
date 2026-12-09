@@ -101,7 +101,14 @@ final class VelocityPlatform implements Platform {
         logger.warn(message);
     }
 
+    /** Reads both {@code §a} codes and the {@code §x§R§R§G§G§B§B} hex form. */
+    static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.builder()
+            .character(LegacyComponentSerializer.SECTION_CHAR)
+            .hexColors()
+            .useUnusualXRepeatedCharacterHexFormat()
+            .build();
+
     private static Component component(String legacy) {
-        return LegacyComponentSerializer.legacySection().deserialize(legacy);
+        return LEGACY.deserialize(legacy);
     }
 }
