@@ -6,13 +6,13 @@ public record MenuTexts(String statusReady, String statusCooldown, String status
 
     public static MenuTexts defaults() {
         return new MenuTexts(
-                "&#5BC236✔ &fReady to vote!",
-                "&#FF5B5B✗ &fCooldown: &#FF5B5B{time}",
-                "&#FF5B5B✗ &fLink not set up yet",
+                "&#ABFF64✔ &fReady to vote!",
+                "&#FF0072✗ &fCooldown: &#FF0072{time}",
+                "&#FF0072✗ &fLink not set up yet",
                 "&f{time} ago",
                 "&fnever",
-                "{prefix}&#FF5B5BThe vote link for &f{site} &#FF5B5Bis not set up yet.",
-                "&#5BC236Click to open the vote page",
+                "{prefix}&#FF0072The vote link for &f{site} &#FF0072is not set up yet.",
+                "&#ABFF64Click to open the vote page",
                 TimeFormat.defaults(),
                 ProgressBar.defaults());
     }

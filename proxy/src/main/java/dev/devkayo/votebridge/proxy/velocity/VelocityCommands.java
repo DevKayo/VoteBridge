@@ -26,7 +26,7 @@ final class VelocityCommands {
     // Loose so that prefixed Floodgate names such as .Steve pass.
     private static final Pattern USERNAME = Pattern.compile("\\S{1,32}");
 
-    private static final List<String> ACTIONS = List.of("reload", "test", "votifier", "proxysecret");
+    private static final List<String> ACTIONS = List.of("help", "status", "reload", "test", "votifier", "proxysecret");
 
     private final Object plugin;
     private final ProxyServer server;
@@ -129,10 +129,12 @@ final class VelocityCommands {
             }
             String[] args = invocation.arguments();
             if (args.length == 0) {
-                send(source, "usage");
+                runtime.helpLines().forEach(line -> sendText(source, line));
                 return;
             }
             switch (args[0].toLowerCase(Locale.ROOT)) {
+                case "help" -> runtime.helpLines().forEach(line -> sendText(source, line));
+                case "status" -> runtime.statusLines().forEach(line -> sendText(source, line));
                 case "reload" -> reload(source);
                 case "votifier" -> votifier(source);
                 case "proxysecret" -> proxySecret(source);

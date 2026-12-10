@@ -15,11 +15,11 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
-/** {@code /vb reload}, {@code test}, {@code votifier} and {@code proxysecret}. */
+/** {@code /vb} opens the admin window; {@code reload}, {@code test}, {@code votifier} and {@code proxysecret} stay as commands. */
 final class AdminCommand implements CommandExecutor, TabCompleter {
 
     private static final String ADMIN = "votebridge.admin";
-    private static final List<String> ACTIONS = List.of("reload", "test", "votifier", "proxysecret");
+    private static final List<String> ACTIONS = List.of("admin", "reload", "test", "votifier", "proxysecret");
 
     // Matches no configured site, so a test vote gets the default reward.
     private static final String TEST_SITE = "test";
@@ -40,8 +40,12 @@ final class AdminCommand implements CommandExecutor, TabCompleter {
             send(sender, "no-permission");
             return true;
         }
-        if (args.length == 0) {
-            send(sender, "usage");
+        if (args.length == 0 || args[0].equalsIgnoreCase("admin") || args[0].equalsIgnoreCase("menu")) {
+            if (sender instanceof Player player) {
+                plugin.adminGui().open(player);
+            } else {
+                send(sender, "usage");
+            }
             return true;
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {

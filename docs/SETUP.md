@@ -91,7 +91,7 @@ The console shows something like this:
 
 ```
 [VoteBridge] A votifier token was generated and written to plugins\VoteBridge\config.yml. Copy the value of votifier.token from there into the server settings of your vote site.
-[VoteBridge] VoteBridge 1.2.0 is up. Vote intake: the built in listener on 0.0.0.0:8192, public key for older vote sites in plugins\VoteBridge\rsa\public.key.
+[VoteBridge] VoteBridge 1.3.0 is up. Vote intake: the built in listener on 0.0.0.0:8192, public key for older vote sites in plugins\VoteBridge\rsa\public.key.
 [VoteBridge] Role: single server, and ready as a backend: forwarded votes are accepted on channel votebridge:votes as soon as proxy.secret here is the same value as on the proxy. The first forwarded vote that arrives says so in this log.
 [VoteBridge] Site API: off, because site.key in config.yml is empty. Copy the key from the server settings on minecraftvote.net.
 [VoteBridge] Rewards: the default plus 1 vote site, milestones on, vote party off, 1 vote link.
@@ -103,6 +103,17 @@ summarises your config. `/vb votifier` shows the intake status at any time.
 
 The top of `config.yml` has a short "Quick start (3 steps)" that matches the
 next steps.
+
+### The easy way: the admin window
+
+Instead of editing `config.yml`, type **`/vb`** in the game (as an operator).
+A window opens with everything you need for the first steps: a status check,
+the reward (add or remove commands with a click, or type your own into the
+chat), your vote link, the MinecraftVote.net key, the details for the vote
+sites with a button that copies your token, a test vote and switches for
+announcements and reminders. Every change is saved into `config.yml`
+(your comments stay) and applied right away. The window speaks German to
+German game clients and English to everyone else.
 
 ### 3. Open the port
 

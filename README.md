@@ -20,8 +20,13 @@ your server was offline. Without a key the plugin sends nothing anywhere.
 - Built-in Votifier listener, protocol v1 (RSA) and v2 (HMAC-SHA256). NuVotifier
   is not needed, but an existing NuVotifier install keeps working (except on
   Velocity).
-- A vote menu: `/vote` opens a chest menu with one button per vote site and its
-  cooldown, the player's stats, the top voters and a claim button. Set up in
+- An admin window: `/vb` opens a menu in the game with a setup check, the reward,
+  your vote link, the MinecraftVote.net key, the details for your vote sites,
+  a test vote and switches for announcements and reminders. It writes
+  `config.yml` for you and speaks German to German game clients. No file
+  editing needed for the first setup.
+- A vote menu: `/vote` opens a clean three row chest menu with one button per
+  vote site and its cooldown, the player's stats and a claim button. Set up in
   `menu.yml`, or turned off for plain chat links.
 - Rewards per vote: console commands, a private message, a broadcast, a sound,
   a title, a subtitle and an action bar line.
@@ -134,6 +139,8 @@ crate keys, ranks and vote parties, is in [CONFIG.md](docs/CONFIG.md).
 | `/vote` | `votebridge.use` | Opens the vote menu. Prints the links from `vote-links` when the menu is off and from the console. |
 | `/vote links` | `votebridge.use` | Prints the links from `vote-links` as clickable chat links. |
 | `/vote claim` | `votebridge.use` | Hands out rewards waiting in the offline queue. |
+| `/vb` | `votebridge.admin` | Opens the admin window (players only). On a proxy it lists the commands. |
+| `/vb status` | `votebridge.admin` | Proxy only. Shows how votes arrive and what is set up. |
 | `/vb reload` | `votebridge.admin` | Reloads the config, re-runs the MinecraftVote.net lookup and retries the Votifier bind. |
 | `/vb votifier` | `votebridge.admin` | Shows the intake mode, the bound address, the public key path and whether the token is set. |
 | `/vb test <player> [site]` | `votebridge.admin` | Runs the reward path as if a vote had arrived. Without a site it uses `rewards.default`. Counts like a real vote. |

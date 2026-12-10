@@ -135,7 +135,7 @@ class VoteServiceTest {
         fixture.service().accept("Notch", "MinecraftVote.net", false, Instant.now());
 
         assertEquals(
-                List.of("Notch: " + Text.color("&#5BC236&lVOTE &8▷ &7Thanks for voting, &fNotch&7!")),
+                List.of("Notch: " + Text.color("&#ABFF64&lVOTE &7▷ &7Thanks for voting, &fNotch&7!")),
                 fixture.platform().messages);
     }
 

@@ -103,6 +103,103 @@ public final class ConfigFile {
         return config;
     }
 
+    /** Sets a true/false value inside {@code block}, which must already exist in the file. */
+    public static String setBoolean(String config, String block, String key, boolean value) {
+        String[] lines = config.split("\n", -1);
+        Pattern head = Pattern.compile("^" + Pattern.quote(block) + ":\\s*(#.*)?$");
+        Pattern entry = Pattern.compile("^(\\s+)" + Pattern.quote(key) + ":.*$");
+        int start = blockStart(lines, head);
+        if (start < 0) {
+            return config;
+        }
+        for (int index = start + 1; index < lines.length && inBlock(lines[index]); index++) {
+            Matcher line = entry.matcher(strip(lines[index]));
+            if (line.matches()) {
+                lines[index] = line.group(1) + key + ": " + value + ending(lines[index]);
+                return String.join("\n", lines);
+            }
+        }
+        lines[start] = lines[start] + "\n  " + key + ": " + value;
+        return String.join("\n", lines);
+    }
+
+    /** Appends {@code value} to the top level list {@code key}; false-safe if the list is missing. */
+    public static String addListEntry(String config, String key, String value) {
+        String[] lines = config.split("\n", -1);
+        int start = blockStart(lines, Pattern.compile("^" + Pattern.quote(key) + ":\\s*(#.*)?$"));
+        if (start < 0) {
+            return config + (config.endsWith("\n") ? "" : "\n") + key + ":\n  - " + quoted(value) + "\n";
+        }
+        int last = start;
+        String indent = "  ";
+        for (int index = start + 1; index < lines.length && inBlock(lines[index]); index++) {
+            Matcher entry = LIST_ENTRY.matcher(strip(lines[index]));
+            if (entry.matches()) {
+                last = index;
+                indent = entry.group(1);
+            }
+        }
+        lines[last] = lines[last] + "\n" + (indent.contains("-") ? indent : indent + "- ") + quoted(value);
+        return String.join("\n", lines);
+    }
+
+    /** Removes the list entry whose unquoted text equals {@code value}. */
+    public static String removeListEntry(String config, String key, String value) {
+        String[] lines = config.split("\n", -1);
+        int start = blockStart(lines, Pattern.compile("^" + Pattern.quote(key) + ":\\s*(#.*)?$"));
+        if (start < 0) {
+            return config;
+        }
+        for (int index = start + 1; index < lines.length && inBlock(lines[index]); index++) {
+            Matcher entry = LIST_ENTRY.matcher(strip(lines[index]));
+            if (entry.matches() && unquote(entry.group(2)).equals(value)) {
+                java.util.List<String> kept = new java.util.ArrayList<>(java.util.Arrays.asList(lines));
+                kept.remove(index);
+                return String.join("\n", kept);
+            }
+        }
+        return config;
+    }
+
+    /**
+     * Replaces the one line {@code commands: [...]} of {@code rewards.default}
+     * with the given commands, written as a flow list on that single line.
+     */
+    public static String setDefaultRewardCommands(String config, java.util.List<String> commands) {
+        String[] lines = config.split("\n", -1);
+        int rewards = blockStart(lines, Pattern.compile("^rewards:\\s*(#.*)?$"));
+        if (rewards < 0) {
+            return config;
+        }
+        int def = -1;
+        for (int index = rewards + 1; index < lines.length && inBlock(lines[index]); index++) {
+            if (strip(lines[index]).matches("^\\s{2}default:\\s*(#.*)?$")) {
+                def = index;
+                break;
+            }
+        }
+        if (def < 0) {
+            return config;
+        }
+        StringBuilder list = new StringBuilder("[");
+        for (int index = 0; index < commands.size(); index++) {
+            list.append(index == 0 ? "" : ", ").append(quoted(commands.get(index)));
+        }
+        list.append(']');
+        for (int index = def + 1; index < lines.length; index++) {
+            String text = strip(lines[index]);
+            if (!text.isBlank() && !text.startsWith("    ") && !text.trim().startsWith("#")) {
+                break;
+            }
+            if (text.matches("^\\s{4}commands:.*$")) {
+                lines[index] = "    commands: " + list + ending(lines[index]);
+                return String.join("\n", lines);
+            }
+        }
+        lines[def] = lines[def] + "\n    commands: " + list;
+        return String.join("\n", lines);
+    }
+
     // Values can come from the site API; a quote or line break could inject YAML keys.
     static String quoted(String value) {
         for (int index = 0; index < value.length(); index++) {

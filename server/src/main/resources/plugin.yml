@@ -13,8 +13,8 @@ commands:
     usage: /vote [links|claim]
   votebridge:
     aliases: [vb]
-    description: Reloads the config, sends a test vote, shows the votifier status or the proxy secret.
-    usage: /vb <reload|test|votifier|proxysecret>
+    description: Opens the admin window. Also reloads the config, sends a test vote, shows the votifier status or the proxy secret.
+    usage: /vb [admin|reload|test|votifier|proxysecret]
 permissions:
   votebridge.use:
     description: Use /vote, /vote links and /vote claim, and get vote reminders.

@@ -36,10 +36,12 @@ final class BungeeAdminCommand extends Command {
             return;
         }
         if (args.length == 0) {
-            send(sender, "usage");
+            runtime.helpLines().forEach(line -> BungeeChat.send(sender, line));
             return;
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
+            case "help" -> runtime.helpLines().forEach(line -> BungeeChat.send(sender, line));
+            case "status" -> runtime.statusLines().forEach(line -> BungeeChat.send(sender, line));
             case "reload" -> reload(sender);
             case "votifier" -> votifier(sender);
             case "proxysecret" -> proxySecret(sender);

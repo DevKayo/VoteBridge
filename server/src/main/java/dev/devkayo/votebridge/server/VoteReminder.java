@@ -75,7 +75,7 @@ final class VoteReminder implements Listener {
     private void remind(Player player, long now) {
         Reminder reminder = service.config().reminder();
         List<String> links = service.voteLinks();
-        if (!reminder.enabled() || links.isEmpty() || !player.hasPermission(USE) || !due(player, reminder)) {
+        if (!reminder.enabled() || !player.hasPermission(USE) || !due(player, reminder)) {
             return;
         }
         remindedAt.put(player.getName().toLowerCase(Locale.ROOT), now);

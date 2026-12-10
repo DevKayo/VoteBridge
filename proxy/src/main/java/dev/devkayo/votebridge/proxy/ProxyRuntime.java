@@ -204,6 +204,43 @@ public final class ProxyRuntime {
         return "";
     }
 
+    /** The lines of {@code /vb} and {@code /vb help}. */
+    public List<String> helpLines() {
+        List<String> lines = new java.util.ArrayList<>();
+        lines.add(message("help-header"));
+        String[][] commands = {
+            {"/vb status", "How votes arrive and what is set up"},
+            {"/vb reload", "Reload config.yml"},
+            {"/vb test <player> [site]", "Send a test vote"},
+            {"/vb votifier", "The details for your vote sites"},
+            {"/vb proxysecret", "The secret for your backends (console only)"},
+        };
+        for (String[] command : commands) {
+            lines.add(message("help-entry", Map.of("command", command[0], "description", command[1])));
+        }
+        return lines;
+    }
+
+    /** The lines of {@code /vb status}: everything an owner needs to see that the setup is complete. */
+    public List<String> statusLines() {
+        List<String> lines = new java.util.ArrayList<>();
+        lines.add(message("status-header"));
+        Map<String, String> votifier = votifierStatus();
+        String listening = votifier.getOrDefault("votifier-label-listening", "");
+        boolean bound = !listening.isEmpty() && !listening.startsWith("no");
+        status(lines, "Votifier mode", votifier.getOrDefault("votifier-label-mode", "?"));
+        status(lines, "Votes arrive on", bound ? "&#ABFF64" + listening : "&#FF0072not listening &7(see /vb votifier)");
+        status(lines, "Rewards", ownsVoteCommand() ? "handed out by this proxy" : "handed out by the backend servers");
+        status(lines, "Proxy secret", config.proxySecret().isEmpty() ? "&#FF0072missing" : "&#ABFF64set");
+        status(lines, "Vote links", voteLinks().isEmpty() ? "&#FF0072none yet" : String.valueOf(voteLinks().size()));
+        status(lines, "MinecraftVote.net", config.site().usable() ? "&#ABFF64connected" : "&7not connected (optional)");
+        return lines;
+    }
+
+    private void status(List<String> lines, String label, String value) {
+        lines.add(message("status-entry", Map.of("label", label, "value", value)));
+    }
+
     public String message(String key, Map<String, String> values) {
         return config.messages().render(key, values);
     }

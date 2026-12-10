@@ -24,13 +24,11 @@ class BundledMenuTest {
         assertEquals(List.of(), result.problems());
         MenuConfig menu = result.menu();
         assertTrue(menu.enabled());
-        assertEquals(4, menu.rows());
+        assertEquals(3, menu.rows());
         assertEquals("minecraftvote.net", menu.sites().get(0).site());
-        assertEquals(13, menu.sites().get(0).slot());
-        assertEquals(22, menu.stats().orElseThrow().slot());
+        assertEquals(12, menu.sites().get(0).slot());
+        assertEquals(10, menu.stats().orElseThrow().slot());
         assertTrue(menu.claim().isPresent());
-        assertTrue(menu.top().isPresent());
-        assertTrue(menu.close().isPresent());
     }
 
     @Test

@@ -10,7 +10,7 @@ public record ProgressBar(int length, String symbol, String filled, String empty
     }
 
     public static ProgressBar defaults() {
-        return new ProgressBar(10, "■", "&#5BC236", "&8");
+        return new ProgressBar(10, "■", "&#ABFF64", "&8");
     }
 
     public String render(long value, long goal) {

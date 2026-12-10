@@ -39,6 +39,7 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
+          body_path: RELEASE_NOTES.md
           files: |
             server/target/votebridge-server-*.jar
             proxy/target/votebridge-proxy-*.jar

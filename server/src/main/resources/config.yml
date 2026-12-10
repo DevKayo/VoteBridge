@@ -101,18 +101,18 @@ debug: false
 rewards:
   default:
     commands: ["give {player} diamond 1"]
-    message: "{prefix}You got &#FEE3001 Diamond &7for voting on &f{site}&7. Thank you!"
-    broadcast: "{prefix}&f{player} &7voted on &#5BC236{site} &7and got a reward. &8» &f/vote"
+    message: "{prefix}You got &#FCD05C1 Diamond &7for voting on &f{site}&7. Thank you!"
+    broadcast: "&#FEE300&lVOTE &7▷ &#FEE300{player} &7voted and received a gift! &8(&7/vote&8)"
     sound: "ENTITY_PLAYER_LEVELUP"
     # Lucky extra: one vote in ten also gets an emerald.
     chance:
       - chance: 0.1
         commands: ["give {player} emerald 1"]
-        message: "{prefix}&#FEE300Lucky! &7You also got &#FEE300an emerald&7."
+        message: "{prefix}&#FCD05CLucky! &7You also got &#FCD05Can emerald&7."
     # Examples of the other options:
-    # title: "&#5BC236&lTHANK YOU"
+    # title: "&#ABFF64&lTHANK YOU"
     # subtitle: "&7for voting on &f{site}"
-    # actionbar: "&#FEE300+1 Diamond"
+    # actionbar: "&#FCD05C+1 Diamond"
     # random:
     #   - weight: 3
     #     commands: ["give {player} iron_ingot 8"]
@@ -121,8 +121,8 @@ rewards:
   sites:
     "minecraftvote.net":
       commands: ["give {player} diamond 2"]
-      message: "{prefix}You got &#FEE3002 Diamonds &7for voting on &#5BC236MinecraftVote.net&7. Thank you!"
-      broadcast: "{prefix}&f{player} &7voted on &#5BC236{site} &7and got a reward. &8» &f/vote"
+      message: "{prefix}You got &#FCD05C2 Diamonds &7for voting on &#ABFF64MinecraftVote.net&7. Thank you!"
+      broadcast: "&#FEE300&lVOTE &7▷ &#FEE300{player} &7voted and received a gift! &8(&7/vote&8)"
       sound: "ENTITY_PLAYER_LEVELUP"
 
 # Extra rewards for players with a permission, on top of the normal reward.
@@ -131,7 +131,7 @@ rewards:
 permission-bonus:
   "votebridge.bonus.vip":
     commands: ["give {player} diamond 1"]
-    message: "{prefix}&#FEE300VIP bonus: &7one more diamond."
+    message: "{prefix}&#FCD05CVIP bonus: &7one more diamond."
 
 # Vote announcements.
 #   enabled           false switches every vote broadcast off (default true)
@@ -156,10 +156,10 @@ milestones:
   steps:
     5:
       commands: ["give {player} gold_ingot 5"]
-      message: "{prefix}&#FEE300★ &7Milestone reached: &f5 votes &7this month!"
+      message: "{prefix}&#FCD05C★ &7Milestone reached: &f5 votes &7this month!"
     25:
       commands: ["give {player} diamond_block 1"]
-      message: "{prefix}&#FEE300★ &7Milestone reached: &f25 votes &7this month!"
+      message: "{prefix}&#FCD05C★ &7Milestone reached: &f25 votes &7this month!"
 
 # Rewards for voting several days in a row. A day counts when the player votes
 # at least once on it (UTC days); missing a day starts over at 1. {count} is
@@ -169,11 +169,11 @@ streaks:
   steps:
     7:
       commands: ["give {player} diamond 3"]
-      message: "{prefix}&#FEE300★ &f7 days &7in a row. Thank you for sticking with us!"
+      message: "{prefix}&#FCD05C★ &f7 days &7in a row. Thank you for sticking with us!"
     30:
       commands: ["give {player} netherite_ingot 1"]
-      message: "{prefix}&#FEE300★ &f30 days &7in a row!"
-      broadcast: "{prefix}&f{player} &7voted &f30 days &7in a row!"
+      message: "{prefix}&#FCD05C★ &f30 days &7in a row!"
+      broadcast: "&#FEE300&lVOTE &7▷ &#FEE300{player} &7voted &f30 days &7in a row! &8(&7/vote&8)"
 
 # Runs commands once all players together reach votes-needed votes, then
 # starts counting again. {player} in the commands is the player whose vote
@@ -185,7 +185,7 @@ vote-party:
   enabled: false
   votes-needed: 50
   commands: ["say Vote party!"]
-  broadcast: "{prefix}&#FEE300Vote party &7in &f{needed} &7votes. &8» &f/vote"
+  broadcast: "&#FEE300&lVOTE &7▷ &#FEE300Vote party &7in &f{needed} &7votes. &8(&7/vote&8)"
 
 
 # ----------------------------------------------------------------------------
@@ -210,9 +210,7 @@ reminder:
   interval-minutes: 60
   after-hours: 24
   message:
-    - "{prefix}You can vote again and get a reward!"
-    - " &8» &#5BC236&n{link_short}"
-    - "&7Or type &f/vote &7to open the vote menu."
+    - "{prefix}You can vote and support the server! &7(/vote)"
 
 
 # ----------------------------------------------------------------------------
@@ -221,13 +219,13 @@ reminder:
 # {prefix} is only added where you write it. Placeholders are listed above
 # each message.
 messages:
-  prefix: "&#5BC236&lVOTE &8▷ &7"
+  prefix: "&#ABFF64&lVOTE &7▷ &7"
   # /vote links (and /vote when the menu is off). No placeholders.
   links-header: "{prefix}Vote for us and get a reward for every vote:"
   # One line per vote link, opens it when clicked. {link}
-  links-entry: " &8• &#5BC236&n{link}"
+  links-entry: " &#ABFF64▶ &#ABFF64&n{link}"
   # Shown when hovering over a link. {link}
-  links-hover: "&#5BC236Click to open the vote page"
+  links-hover: "&#ABFF64Click to open the vote page"
   # No placeholders.
   links-empty: "{prefix}There are no vote links yet. Ask an admin to add them."
   # Sent to the voter when the reward has no message of its own.
@@ -236,27 +234,27 @@ messages:
   # Sent when a vote arrives while the player is offline. {player} {site}
   queued: "{prefix}Your vote was saved. Your reward is waiting for you when you join."
   # /vote claim and the claim button. {count}
-  claimed: "{prefix}&#5BC236{count} &7waiting reward(s) handed out. Enjoy!"
+  claimed: "{prefix}&#ABFF64{count} &7waiting reward(s) handed out. Enjoy!"
   # No placeholders.
   nothing-queued: "{prefix}There is nothing waiting for you right now."
   # Broadcast when the vote party starts. {player} {site}
-  party-started: "{prefix}&#FEE300&lVOTE PARTY! &7Thanks for voting, everybody."
+  party-started: "{prefix}&#FCD05C&lVOTE PARTY! &7Thanks for voting, everybody."
   # No placeholders.
-  no-permission: "{prefix}&#FF5B5BYou do not have permission to do that."
-  players-only: "{prefix}&#FF5B5BOnly players can do that."
-  console-only: "{prefix}&#FF5B5BThis only works from the server console."
+  no-permission: "{prefix}&#FF0072You do not have permission to do that."
+  players-only: "{prefix}&#FF0072Only players can do that."
+  console-only: "{prefix}&#FF0072This only works from the server console."
   # {player}
-  player-not-found: "{prefix}&#FF5B5BThat is not a valid player name: &f{player}"
+  player-not-found: "{prefix}&#FF0072That is not a valid player name: &f{player}"
   # No placeholders.
-  usage: "{prefix}&f/vb reload &8• &f/vb test <player> [site] &8• &f/vb votifier &8• &f/vb proxysecret"
+  usage: "{prefix}&f/vb &7opens the admin menu &7• &f/vb reload &7• &f/vb test <player> [site] &7• &f/vb votifier &7• &f/vb proxysecret"
   reloaded: "{prefix}config.yml and menu.yml reloaded."
-  reload-failed: "{prefix}&#FF5B5Bconfig.yml was not loaded. The console says why."
-  menu-reload-failed: "{prefix}&#FF5B5Bconfig.yml reloaded, but menu.yml was not. The console says why."
+  reload-failed: "{prefix}&#FF0072config.yml was not loaded. The console says why."
+  menu-reload-failed: "{prefix}&#FF0072config.yml reloaded, but menu.yml was not. The console says why."
   # {player} {site}
-  test-sent: "{prefix}Test vote sent for &f{player} &7from &#5BC236{site}&7."
+  test-sent: "{prefix}Test vote sent for &f{player} &7from &#ABFF64{site}&7."
   # /vb votifier. One votifier-entry line follows per value. {label} {value}
   votifier-header: "{prefix}How votes come in:"
-  votifier-entry: " &8• &7{label}: &f{value}"
+  votifier-entry: " &7• &7{label}: &f{value}"
   votifier-label-mode: "Mode"
   votifier-label-listening: "Listening on"
   votifier-label-key: "Public key"
@@ -265,4 +263,4 @@ messages:
   proxysecret-header: "{prefix}proxy.secret of this server:"
   proxysecret: "&f{secret}"
   proxysecret-hint: "&7Put this exact value into proxy.secret in plugins/VoteBridge/config.yml on every backend server. It has to be identical everywhere."
-  proxysecret-missing: "{prefix}&#FF5B5BThere is no proxy.secret yet. The console says why."
+  proxysecret-missing: "{prefix}&#FF0072There is no proxy.secret yet. The console says why."

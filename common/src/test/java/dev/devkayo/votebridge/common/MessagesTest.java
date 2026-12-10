@@ -57,7 +57,7 @@ class MessagesTest {
     void missingKeyFallsBackToDefault() {
         Messages messages = parse("messages:\n  prefix: \"[V] \"\n");
 
-        assertEquals("[V] " + Text.color("&#FF5B5BYou may not do that."),
+        assertEquals("[V] " + Text.color("&#FF0072You may not do that."),
                 messages.render("no-permission", Map.of()));
         assertTrue(messages.raw("usage").contains("proxysecret"), messages.raw("usage"));
     }

@@ -23,6 +23,14 @@ final class MenuListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onClick(InventoryClickEvent event) {
+        if (event.getInventory().getHolder() instanceof AdminMenu admin) {
+            event.setCancelled(true);
+            int slot = event.getRawSlot();
+            if (slot >= 0 && slot < event.getInventory().getSize() && event.getWhoClicked() instanceof Player) {
+                admin.click(slot, event.getClick(), System.currentTimeMillis());
+            }
+            return;
+        }
         if (!(event.getInventory().getHolder() instanceof VoteMenu menu)) {
             return;
         }
@@ -37,7 +45,7 @@ final class MenuListener implements Listener {
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onDrag(InventoryDragEvent event) {
-        if (event.getInventory().getHolder() instanceof VoteMenu) {
+        if (event.getInventory().getHolder() instanceof VoteMenu || event.getInventory().getHolder() instanceof AdminMenu) {
             event.setCancelled(true);
         }
     }

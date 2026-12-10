@@ -39,6 +39,7 @@ public final class VoteBridgePlugin extends JavaPlugin {
     private VoteStore store;
     private VoteService service;
     private VoteMenus menus;
+    private AdminGui adminGui;
     private VotifierIntake votifier;
     private boolean nuVotifierUsable;
     private Platform.Cancellable poller;
@@ -70,6 +71,7 @@ public final class VoteBridgePlugin extends JavaPlugin {
 
         menus = new VoteMenus(this, platform);
         menus.load();
+        adminGui = new AdminGui(this, platform.scheduling());
 
         registerListeners();
         registerCommands();
@@ -98,6 +100,14 @@ public final class VoteBridgePlugin extends JavaPlugin {
 
     VoteService service() {
         return service;
+    }
+
+    AdminGui adminGui() {
+        return adminGui;
+    }
+
+    Path configPath() {
+        return configFile();
     }
 
     Map<String, String> votifierStatus() {
@@ -146,6 +156,7 @@ public final class VoteBridgePlugin extends JavaPlugin {
     private void registerListeners() {
         getServer().getPluginManager().registerEvents(new JoinListener(platform.scheduling(), service), this);
         getServer().getPluginManager().registerEvents(new MenuListener(menus), this);
+        getServer().getPluginManager().registerEvents(new AdminChatListener(adminGui, platform.scheduling()), this);
         VoteReminder reminder = new VoteReminder(platform.scheduling(), service);
         getServer().getPluginManager().registerEvents(reminder, this);
         reminders = reminder.start();

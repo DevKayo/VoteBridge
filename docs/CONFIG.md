@@ -259,7 +259,7 @@ Every text the plugin sends. Missing keys fall back to the default.
 - `""` switches a message off.
 - Colours use `&` codes: `&0` to `&f`, `&l` bold, `&o` italic, `&n` underline,
   `&m` strikethrough, `&r` reset. Any other `&` is left as is.
-- Hex colours work as `&#RRGGBB`, for example `&#5BC236`. Clients on 1.16 and
+- Hex colours work as `&#RRGGBB`, for example `&#ABFF64`. Clients on 1.16 and
   newer show the exact colour, older ones the nearest of the 16 classic colours.
 
 | Key | Placeholders | Used for |
@@ -303,13 +303,13 @@ compared with what you entered at the vote site.
 rewards:
   default:
     commands: ["give {player} diamond 1"]
-    message: "{prefix}You got &#FEE3001 Diamond &7for voting on &f{site}&7. Thank you!"
-    broadcast: "{prefix}&f{player} &7voted on &#5BC236{site} &7and got a reward. &8» &f/vote"
+    message: "{prefix}You got &#FCD05C1 Diamond &7for voting on &f{site}&7. Thank you!"
+    broadcast: "&#FEE300&lVOTE &7▷ &#FEE300{player} &7voted and received a gift! &8(&7/vote&8)"
     sound: "ENTITY_PLAYER_LEVELUP"
   sites:
     "minecraftvote.net":
       commands: ["give {player} diamond 2"]
-      message: "{prefix}You got &#FEE3002 Diamonds &7for voting on &#5BC236MinecraftVote.net&7. Thank you!"
+      message: "{prefix}You got &#FCD05C2 Diamonds &7for voting on &#ABFF64MinecraftVote.net&7. Thank you!"
 ```
 
 | Key | Type | Description |
@@ -341,10 +341,10 @@ rewards:
     chance:
       - chance: 0.1          # one vote in ten
         commands: ["give {player} emerald 1"]
-        message: "{prefix}&#FEE300Lucky! &7You also got an emerald."
+        message: "{prefix}&#FCD05CLucky! &7You also got an emerald."
       - chance: "1%"
         commands: ["crates give {player} rare 1"]
-        broadcast: "{prefix}&f{player} &7found a &#FEE300rare key&7!"
+        broadcast: "{prefix}&f{player} &7found a &#FCD05Crare key&7!"
 ```
 
 `random` is a pool. Exactly one entry is picked per vote, in proportion to its
@@ -359,7 +359,7 @@ rewards:
         commands: ["give {player} iron_ingot 8"]
       - weight: 1
         commands: ["give {player} gold_ingot 8"]
-        message: "{prefix}&7You got &#FEE300gold&7 this time."
+        message: "{prefix}&7You got &#FCD05Cgold&7 this time."
 ```
 
 The main reward is always paid; `chance` extras and the `random` pick come on
@@ -393,8 +393,8 @@ milestones:
   enabled: true
   period: MONTHLY
   steps:
-    5: { commands: ["give {player} gold_ingot 5"], message: "{prefix}&#FEE300★ &7Milestone reached: &f5 votes &7this month!" }
-    25: { commands: ["give {player} diamond_block 1"], message: "{prefix}&#FEE300★ &7Milestone reached: &f25 votes &7this month!" }
+    5: { commands: ["give {player} gold_ingot 5"], message: "{prefix}&#FCD05C★ &7Milestone reached: &f5 votes &7this month!" }
+    25: { commands: ["give {player} diamond_block 1"], message: "{prefix}&#FCD05C★ &7Milestone reached: &f25 votes &7this month!" }
 ```
 
 | Key | Default | Description |
@@ -426,7 +426,7 @@ vote-party:
   enabled: false
   votes-needed: 50
   commands: ["say Vote party!"]
-  broadcast: "{prefix}&#FEE300Vote party &7in &f{needed} &7votes. &8» &f/vote"
+  broadcast: "&#FEE300&lVOTE &7▷ &#FEE300Vote party &7in &f{needed} &7votes. &8(&7/vote&8)"
 ```
 
 | Key | Default | Description |
@@ -482,7 +482,7 @@ are lost:
 permission-bonus:
   "votebridge.bonus.vip":
     commands: ["give {player} diamond 1"]
-    message: "{prefix}&#FEE300VIP bonus: &7one more diamond."
+    message: "{prefix}&#FCD05CVIP bonus: &7one more diamond."
   "votebridge.bonus.mvp":
     commands: ["give {player} diamond 2"]
 ```
@@ -522,10 +522,10 @@ streaks:
   steps:
     7:
       commands: ["give {player} diamond 3"]
-      message: "{prefix}&#FEE300★ &f7 days &7in a row!"
+      message: "{prefix}&#FCD05C★ &f7 days &7in a row!"
     30:
       commands: ["give {player} netherite_ingot 1"]
-      broadcast: "{prefix}&f{player} &7voted &f30 days &7in a row!"
+      broadcast: "&#FEE300&lVOTE &7▷ &#FEE300{player} &7voted &f30 days &7in a row! &8(&7/vote&8)"
 ```
 
 A streak counts days in a row on which the player voted at least once. Days
@@ -550,9 +550,7 @@ reminder:
   interval-minutes: 60
   after-hours: 24
   message:
-    - "{prefix}You can vote again and get a reward!"
-    - " &8» &#5BC236&n{link_short}"
-    - "&7Or type &f/vote &7to open the vote menu."
+    - "{prefix}You can vote and support the server! &7(/vote)"
 ```
 
 | Key | Default | Description |
@@ -627,7 +625,7 @@ rewards:
         - "give {player} diamond 2"
         - "eco give {player} 250"
       message: "{prefix}&aThanks for voting on MinecraftVote.net. &7Extra coins added."
-      broadcast: "{prefix}&f{player} &7voted on &fMinecraftVote.net&7. &f/vote"
+      broadcast: "&#FEE300&lVOTE &7▷ &#FEE300{player} &7voted and received a gift! &8(&7/vote&8)"
     "example-list.net":
       commands:
         - "give {player} diamond 1"
@@ -654,7 +652,7 @@ rewards:
   default:
     commands:
       - "eco give {player} 250"
-    message: "{prefix}&7You got &#FEE300$250 &7for voting. Thank you!"
+    message: "{prefix}&7You got &#FCD05C$250 &7for voting. Thank you!"
 ```
 
 ### Rank for 30 days
@@ -667,7 +665,7 @@ milestones:
     20:
       commands:
         - "lp user {player} parent addtemp voter 30d"
-      message: "{prefix}&#FEE300★ &7You are a &fVoter &7for 30 days."
+      message: "{prefix}&#FCD05C★ &7You are a &fVoter &7for 30 days."
 ```
 
 ### Random reward
@@ -683,11 +681,11 @@ rewards:
         commands: ["give {player} gold_ingot 8"]
       - weight: 1
         commands: ["crates give {player} vote 1"]
-        message: "{prefix}&#FEE300Jackpot! &7A crate key on top."
+        message: "{prefix}&#FCD05CJackpot! &7A crate key on top."
     chance:
       - chance: "2%"
         commands: ["give {player} totem_of_undying 1"]
-        broadcast: "{prefix}&f{player} &7got a &#FEE300totem &7from voting!"
+        broadcast: "{prefix}&f{player} &7got a &#FCD05Ctotem &7from voting!"
 ```
 
 ### VIP bonus
@@ -696,10 +694,10 @@ rewards:
 permission-bonus:
   "votebridge.bonus.vip":
     commands: ["give {player} diamond 1"]
-    message: "{prefix}&#FEE300VIP bonus: &7one more diamond."
+    message: "{prefix}&#FCD05CVIP bonus: &7one more diamond."
   "votebridge.bonus.mvp":
     commands: ["crates give {player} vote 1"]
-    message: "{prefix}&#FEE300MVP bonus: &7an extra crate key."
+    message: "{prefix}&#FCD05CMVP bonus: &7an extra crate key."
 ```
 
 To double a reward for VIPs, give the bonus the same commands as the reward.
@@ -722,12 +720,22 @@ messages:
 Pick `votes-needed` from your own vote numbers. A party that is never reached
 does nothing for anyone.
 
+## The admin window
+
+`/vb` (alias for `/votebridge`) opens the admin window for operators and
+anyone with `votebridge.admin`. It edits these keys of `config.yml` for you:
+`rewards.default.commands`, `vote-links`, `site.key`, `broadcasts.enabled` and
+`reminder.enabled`. It writes the lines in place, so comments stay, and then
+reloads. Text you type in the chat (a command, a link, a key) is only taken
+from the player who clicked the button, and `cancel` stops it. Commands that
+contain quotes or backslashes are refused, because they cannot be written
+safely. All other keys stay in the file; see below.
+
 ## menu.yml
 
 Server jar only. `/vote` opens a chest menu for players: one button per vote
 site with a live cooldown, the player's own numbers, the top voters of the
-month, a claim button while rewards wait, a close button and any items of your
-own. A click on a site button closes the menu and sends a chat message with a
+month, a claim button while rewards wait and any items of your own. A click on a site button closes the menu and sends a chat message with a
 clickable link to the vote page.
 
 The file is `plugins/VoteBridge/menu.yml`. It is written on the first start,
@@ -822,11 +830,11 @@ sites:
     slot: 13
     material: GRASS_BLOCK
     site: "minecraftvote.net"
-    name: "&#5BC236&lMINECRAFTVOTE.NET"
+    name: "&#ABFF64&lMINECRAFTVOTE.NET"
     lore:
       - "&8ᴠᴏᴛᴇ ꜱɪᴛᴇ #{number}"
       - ""
-      - "&#5BC236| &7Reward: &#FEE3002 Diamonds"
+      - "&#ABFF64| &7Reward: &#FCD05C2 Diamonds"
 ```
 
 The key (`minecraftvote`) is only a name for you. Buttons are numbered in the
@@ -862,15 +870,15 @@ ready) `{last_vote}` (on this site), and all placeholders of `items.stats`.
 ```yaml
 site-defaults:
   cooldown-hours: 24
-  lore-ready: ["", "{status}", "", "&#FEE300▷ &#FEE300&l&nCLICK&r &#FEE300for the vote link"]
+  lore-ready: ["", "{status}", "", "&#FCD05C▷ &#FCD05C&l&nCLICK&r &#FCD05Cfor the vote link"]
   lore-waiting: ["", "{status}", "&8Last vote: {last_vote}"]
   message:
     - ""
-    - " &#5BC236&l★ &7▷ &#5BC236&lVOTE"
+    - " &#ABFF64&l★ &7▷ &#ABFF64&lVOTE"
     - ""
     - " &7Thanks for supporting the server!"
     - ""
-    - " &#5BC236▶ &fLink: &#5BC236&n{link_short}"
+    - " &#ABFF64▶ &fLink: &#ABFF64&n{link_short}"
     - ""
 ```
 
@@ -937,7 +945,7 @@ custom-items:
   shop:
     slot: 30
     material: EMERALD
-    name: "&#FEE300&lVOTE SHOP"
+    name: "&#FCD05C&lVOTE SHOP"
     commands: ["shop vote"]
     run-as: PLAYER
     close: true
@@ -957,20 +965,20 @@ filler and below the other items.
 
 | Key | Default | Placeholders |
 |---|---|---|
-| `texts.status-ready` | `&#5BC236✔ &fReady to vote!` | |
-| `texts.status-cooldown` | `&#FF5B5B✗ &fCooldown: &#FF5B5B{time}` | `{time}` |
-| `texts.status-no-link` | `&#FF5B5B✗ &fLink not set up yet` | |
+| `texts.status-ready` | `&#ABFF64✔ &fReady to vote!` | |
+| `texts.status-cooldown` | `&#FF0072✗ &fCooldown: &#FF0072{time}` | `{time}` |
+| `texts.status-no-link` | `&#FF0072✗ &fLink not set up yet` | |
 | `texts.last-vote` | `&f{time} ago` | `{time}` |
 | `texts.last-vote-never` | `&fnever` | |
-| `texts.no-link` | `{prefix}&#FF5B5BThe vote link for &f{site} &#FF5B5Bis not set up yet.` | `{prefix}` `{site}` |
-| `texts.link-hover` | `&#5BC236Click to open the vote page` | `{site}` `{link}` |
+| `texts.no-link` | `{prefix}&#FF0072The vote link for &f{site} &#FF0072is not set up yet.` | `{prefix}` `{site}` |
+| `texts.link-hover` | `&#ABFF64Click to open the vote page` | `{site}` `{link}` |
 | `time.days` | `{days}d {hours}h` | `{days}` `{hours}` `{minutes}` `{seconds}` |
 | `time.hours` | `{hours}h {minutes}m` | same |
 | `time.minutes` | `{minutes}m` | same |
 | `time.seconds` | `{seconds}s` | same |
 | `progress-bar.length` | `10` | 1 to 40 symbols |
 | `progress-bar.symbol` | `■` | |
-| `progress-bar.filled` | `&#5BC236` | Colour of the reached part |
+| `progress-bar.filled` | `&#ABFF64` | Colour of the reached part |
 | `progress-bar.empty` | `&8` | Colour of the rest |
 
 A duration uses the largest unit that is not zero: `time.days` from one day,
@@ -996,27 +1004,27 @@ sites:
     slot: 11
     material: GRASS_BLOCK
     site: "minecraftvote.net"
-    name: "&#5BC236&lMINECRAFTVOTE.NET"
-    lore: ["&7Reward: &#FEE3002 Diamonds"]
+    name: "&#ABFF64&lMINECRAFTVOTE.NET"
+    lore: ["&7Reward: &#FCD05C2 Diamonds"]
   example:
     slot: 15
     material: EMERALD
     site: "example-list.net"
     link: "https://example-list.net/vote/mycraft"
     cooldown-hours: 12
-    name: "&#5BC236&lEXAMPLE-LIST.NET"
-    lore: ["&7Reward: &#FEE3001 Diamond"]
+    name: "&#ABFF64&lEXAMPLE-LIST.NET"
+    lore: ["&7Reward: &#FCD05C1 Diamond"]
 site-defaults:
-  lore-ready: ["", "{status}", "&#FEE300▷ Click for the link"]
+  lore-ready: ["", "{status}", "&#FCD05C▷ Click for the link"]
   lore-waiting: ["", "{status}"]
   message:
-    - "{prefix}Vote here: &#5BC236&n{link}"
+    - "{prefix}Vote here: &#ABFF64&n{link}"
 items:
   stats:
     slot: 13
     material: PLAYER_HEAD
     viewer-head: true
-    name: "&#5BC236&l{player}"
+    name: "&#ABFF64&l{player}"
     lore:
       - "&7Votes: &f{votes} &8(&f{votes_month} &7this month&8)"
       - "&7Streak: &f{streak} &7days"
@@ -1027,13 +1035,15 @@ items:
     slot: 22
     material: CHEST
     glow: true
-    name: "&#FEE300&lCLAIM {queued} REWARD(S)"
+    name: "&#FCD05C&lCLAIM {queued} REWARD(S)"
 ```
 
-The shipped `menu.yml` has the full default design with comments: a four row
-menu with a green framed border, the MinecraftVote.net button in the middle,
-top voters, stats and the claim button below it and a close button in the
-bottom row.
+The shipped `menu.yml` has the full default design with comments: a clean
+three row menu without a frame. Your stats sit on the left (slot 10), the
+vote site buttons in the middle (slot 12 and up). The top voters are in the
+file as an optional item (slot 16). The claim button appears in the bottom row while rewards
+wait. A frame (`filler`), `corners` and a close button are in the file as
+commented examples if you want them.
 
 ## Vote counts on a network
 
@@ -1118,7 +1128,7 @@ rewards:
     commands:
       - "crates give {player} vote 1"
     message: "{prefix}&aThanks for voting on &f{site}&a. &7Total: &f{votes}"
-    broadcast: "{prefix}&f{player} &7voted on &f{site}&7. &f/vote"
+    broadcast: "&#FEE300&lVOTE &7▷ &#FEE300{player} &7voted and received a gift! &8(&7/vote&8)"
   sites:
     "minecraftvote.net":
       commands:
