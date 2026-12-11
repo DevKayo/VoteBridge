@@ -28,11 +28,11 @@ Update the proxy and every backend to the same version.
 
 ### Which file do I download?
 
-You only need **one** of the two jars below. Ignore "Source code (zip)" and "Source code (tar.gz)", GitHub adds those automatically and they are only for developers.
+Ignore "Source code (zip)" and "Source code (tar.gz)", GitHub adds those automatically and they are only for developers.
 
-| File | Use it if you run | Where it goes |
-|---|---|---|
-| `votebridge-server-<version>.jar` | one normal server: Spigot, Paper, Purpur, Folia or Bukkit | `plugins/` of the server |
-| `votebridge-proxy-<version>.jar` | a network with a proxy: Velocity or BungeeCord | `plugins/` of the proxy |
+| You run | You need |
+|---|---|
+| One server (Spigot, Paper, Purpur, Folia or Bukkit) | only `votebridge-server-<version>.jar`, in `plugins/` |
+| A network with a proxy (Velocity or BungeeCord) | **both**: `votebridge-proxy-<version>.jar` in the proxy's `plugins/` and `votebridge-server-<version>.jar` in `plugins/` of every backend server |
 
-On a network you need the proxy jar on the proxy and the server jar on every backend server, all in the same version. Never put both jars on the same server. Setup guide: https://github.com/DevKayo/VoteBridge#installation
+On a network all jars must be the same version. The proxy jar belongs only on the proxy, the server jar only on backend servers. Setup guide: https://github.com/DevKayo/VoteBridge#installation
