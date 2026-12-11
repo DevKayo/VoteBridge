@@ -23,3 +23,16 @@
 - The vote reminder is also sent when no vote link is set and the message has no link.
 
 Update the proxy and every backend to the same version.
+
+---
+
+### Which file do I download?
+
+You only need **one** of the two jars below. Ignore "Source code (zip)" and "Source code (tar.gz)", GitHub adds those automatically and they are only for developers.
+
+| File | Use it if you run | Where it goes |
+|---|---|---|
+| `votebridge-server-<version>.jar` | one normal server: Spigot, Paper, Purpur, Folia or Bukkit | `plugins/` of the server |
+| `votebridge-proxy-<version>.jar` | a network with a proxy: Velocity or BungeeCord | `plugins/` of the proxy |
+
+On a network you need the proxy jar on the proxy and the server jar on every backend server, all in the same version. Never put both jars on the same server. Setup guide: https://github.com/DevKayo/VoteBridge#installation
