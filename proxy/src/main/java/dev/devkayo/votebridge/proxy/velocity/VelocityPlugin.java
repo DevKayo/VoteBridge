@@ -29,7 +29,7 @@ import org.slf4j.Logger;
         authors = {"DevKayo"})
 public final class VelocityPlugin {
 
-    public static final String VERSION = "1.2.0";
+    public static final String VERSION = "1.3.0";
 
     private static final MinecraftChannelIdentifier CHANNEL =
             MinecraftChannelIdentifier.from(ProxyVoteMessage.CHANNEL);
