@@ -69,6 +69,8 @@ Download them from the [releases page](https://github.com/DevKayo/VoteBridge/rel
 
 ### Single server
 
+You need one jar: `votebridge-server-<version>.jar`.
+
 1. Put the server jar into `plugins/` and start the server once. The plugin
    writes `plugins/VoteBridge/config.yml`, `menu.yml` for the vote menu, an
    RSA keypair in `plugins/VoteBridge/rsa/` and a Votifier v2 token into the
@@ -78,25 +80,39 @@ Download them from the [releases page](https://github.com/DevKayo/VoteBridge/rel
 3. In each vote site's settings for your listing, enter your address, the port,
    and either `votifier.token` from the config (Votifier 2) or the contents of
    `rsa/public.key` (Votifier 1).
-4. Add your vote pages under `vote-links`, set your rewards, then run
-   `/vb reload` and `/vb test <yourname>`.
+4. Type `/vb` in the game as an operator. The admin window sets up the reward,
+   your vote link and the MinecraftVote.net key and sends a test vote, without
+   editing any file. Prefer the file? Fill in `vote-links` and `rewards`, then
+   run `/vb reload` and `/vb test <yourname>`.
 
 On Velocity the data folder is `plugins/votebridge/`, in lower case.
 
 ### Proxy network
 
-1. Proxy jar on the proxy, server jar on every backend players can be on. Use
-   the same VoteBridge version everywhere.
+You need **both jars**:
+
+| Jar | Goes on | What it does |
+|---|---|---|
+| `votebridge-proxy-<version>.jar` | the proxy (Velocity or BungeeCord) | takes the votes in and passes them on |
+| `votebridge-server-<version>.jar` | every backend server players can be on, the lobby included | hands out the rewards and has the `/vote` menu and the `/vb` admin window |
+
+The admin window and the vote menu are part of the server jar, so you see them
+on a backend, not on the proxy. Use the same VoteBridge version everywhere.
+
+1. Put the proxy jar on the proxy and the server jar on every backend.
 2. Start everything once.
 3. Run `/vb proxysecret` on the proxy console and paste the value into
    `proxy.secret` on every backend. Then `/vb reload` on each backend.
 4. Set `votifier.mode: "OFF"` on the backends and point the vote sites at the
    proxy.
+5. Set up the rewards and vote links on a backend with `/vb` (the admin window)
+   or in its `config.yml`.
 
-Do not run both jars on the same server, and put `site.key` in one config only
-(on a network, the proxy's). The same key in two places makes both poll and pays
-every vote twice. Rewards, milestones, streaks and the vote party are set up
-on the backends. See [SETUP.md](docs/SETUP.md#a-proxy-network) for details.
+Never install both jars on the same server or proxy, and put `site.key`
+in one config only (on a network, the proxy's). The same key in two places makes
+both poll and pays every vote twice. Rewards, milestones, streaks and the vote
+party are set up on the backends. See [SETUP.md](docs/SETUP.md#a-proxy-network)
+for details.
 
 ## Configuration
 
