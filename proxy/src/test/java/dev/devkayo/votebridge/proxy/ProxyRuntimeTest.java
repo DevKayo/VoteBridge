@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import dev.devkayo.votebridge.common.Platform;
 import dev.devkayo.votebridge.common.proxy.ForwardSender;
+import dev.devkayo.votebridge.common.proxy.ProxyVoteMessage;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -84,13 +85,70 @@ class ProxyRuntimeTest {
         }
     }
 
+    @Test
+    void anAckAfterAReloadStillFindsItsVote(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("config.yml"), CONFIG + "proxy:\n  secret: \"" + SECRET + "\"\n");
+        Sender sender = new Sender();
+        ProxyRuntime runtime = new ProxyRuntime(new Recorder(), folder, "1.0.0", sender, false);
+
+        runtime.start();
+        try {
+            runtime.sink().accept("Notch", "some-list.com", true, Instant.now());
+            assertEquals(1, sender.votes.size());
+
+            assertTrue(runtime.reload());
+            assertEquals(0, runtime.queued("Notch"), "a reload must not put a sent vote back");
+
+            runtime.acknowledge(ack(sender.votes.get(0)));
+        } finally {
+            runtime.stop();
+        }
+        assertEquals(0, runtime.queued("Notch"), "the acked vote must not wait on the proxy");
+    }
+
+    @Test
+    void aVoteSentAgainAfterAProxyRestartKeepsItsNonce(@TempDir Path folder) throws Exception {
+        Files.writeString(folder.resolve("config.yml"), CONFIG + "proxy:\n  secret: \"" + SECRET + "\"\n");
+        Sender sender = new Sender();
+        ProxyRuntime first = new ProxyRuntime(new Recorder(), folder, "1.0.0", sender, false);
+        first.start();
+        first.sink().accept("Notch", "some-list.com", true, Instant.now());
+        first.stop();
+        assertEquals(1, first.queued("Notch"));
+
+        ProxyRuntime second = new ProxyRuntime(new Recorder(), folder, "1.0.0", sender, false);
+        second.start();
+        try {
+            second.joinedBackend("Notch");
+            assertEquals(2, sender.votes.size());
+            long now = System.currentTimeMillis();
+            ProxyVoteMessage before = ProxyVoteMessage.decode(sender.votes.get(0), SECRET, now);
+            ProxyVoteMessage after = ProxyVoteMessage.decode(sender.votes.get(1), SECRET, now);
+            assertEquals(before.nonce(), after.nonce());
+            assertEquals(before.count(), after.count());
+
+            second.acknowledge(ack(sender.votes.get(1)));
+        } finally {
+            second.stop();
+        }
+        assertEquals(0, second.queued("Notch"));
+    }
+
+    private static byte[] ack(byte[] vote) {
+        return ProxyVoteMessage.decode(vote, SECRET, System.currentTimeMillis()).acknowledgement(SECRET, 1, 1);
+    }
+
     private static final class Sender implements ForwardSender {
 
         final List<String> calls = new ArrayList<>();
+        final List<byte[]> votes = new ArrayList<>();
 
         @Override
         public boolean send(String player, String channel, byte[] payload) {
             calls.add(player + " on " + channel);
+            if (!ProxyVoteMessage.isSync(payload)) {
+                votes.add(payload);
+            }
             return true;
         }
 

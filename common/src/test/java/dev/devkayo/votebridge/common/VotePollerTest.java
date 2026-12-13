@@ -100,6 +100,42 @@ class VotePollerTest {
     }
 
     @Test
+    void aVoteTheServerNeverRanIsRewardedByTheNextPoll(@TempDir Path folder) {
+        Fixture fixture = fixture(folder);
+        fixture.api().votes = List.of(vote("v1", "Notch"));
+        fixture.platform().dropSync = true;
+
+        fixture.poller().run();
+
+        assertTrue(fixture.sink().accepted.isEmpty());
+        assertTrue(fixture.api().claims.isEmpty());
+
+        fixture.platform().dropSync = false;
+        fixture.poller().run();
+
+        assertEquals(List.of("Notch@" + SITE), fixture.sink().accepted);
+        assertEquals(List.of("Notch"), fixture.api().claims);
+    }
+
+    @Test
+    void aTaskRefusedOnShutdownLosesNoVote(@TempDir Path folder) {
+        Fixture fixture = fixture(folder);
+        fixture.api().votes = List.of(vote("v1", "Notch"));
+        fixture.platform().syncFailure = new IllegalStateException("plugin is disabled");
+
+        fixture.poller().run();
+
+        assertTrue(fixture.sink().accepted.isEmpty());
+        assertTrue(fixture.store().markHandled("v1"), "the vote must not be marked as handled");
+        fixture.store().forgetHandled("v1");
+
+        fixture.platform().syncFailure = null;
+        fixture.poller().run();
+
+        assertEquals(List.of("Notch@" + SITE), fixture.sink().accepted);
+    }
+
+    @Test
     void neverRewardsTheSameVoteIdTwice(@TempDir Path folder) {
         Fixture fixture = fixture(folder);
         fixture.api().votes = List.of(vote("v1", "Notch"));

@@ -27,6 +27,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.PluginCommand;
 import org.bukkit.command.TabCompleter;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Vote rewards on Bukkit, Spigot and Paper. */
@@ -34,6 +35,8 @@ public final class VoteBridgePlugin extends JavaPlugin {
 
     private static final String CONFIG_FILE = "config.yml";
     private static final long FLUSH_SECONDS = 30L;
+    /** How soon a vote, a queue change or a mark against double rewards reaches the disk. */
+    private static final long SAVE_SECONDS = 1L;
 
     private BukkitPlatform platform;
     private VoteStore store;
@@ -44,6 +47,8 @@ public final class VoteBridgePlugin extends JavaPlugin {
     private boolean nuVotifierUsable;
     private Platform.Cancellable poller;
     private Platform.Cancellable flusher;
+    private Platform.Cancellable saver;
+    private volatile boolean saveFailed;
     private Platform.Cancellable reminders;
 
     @Override
@@ -78,6 +83,7 @@ public final class VoteBridgePlugin extends JavaPlugin {
         registerPlaceholders();
 
         flusher = platform.repeatAsync(this::flush, FLUSH_SECONDS, FLUSH_SECONDS);
+        saver = platform.repeatAsync(this::flushUrgent, SAVE_SECONDS, SAVE_SECONDS);
         startPoller();
         startSiteIntro();
         logSummary();
@@ -91,9 +97,11 @@ public final class VoteBridgePlugin extends JavaPlugin {
         votifier.stop();
         cancel(poller);
         cancel(flusher);
+        cancel(saver);
         cancel(reminders);
         poller = null;
         flusher = null;
+        saver = null;
         reminders = null;
         flush();
     }
@@ -168,8 +176,12 @@ public final class VoteBridgePlugin extends JavaPlugin {
         Bukkit.getMessenger().registerOutgoingPluginChannel(this, ProxyVoteMessage.CHANNEL);
         Bukkit.getMessenger().registerIncomingPluginChannel(this, ProxyVoteMessage.CHANNEL,
                 new ProxyVoteListener(receiver, (player, ack) -> {
-                    if (player.isOnline()) {
-                        player.sendPluginMessage(this, ProxyVoteMessage.CHANNEL, ack);
+                    // The proxy takes an ack from any connection to this server. Without one it
+                    // sends the vote again, possibly to the server the voter moved on to.
+                    Player via = player != null && player.isOnline() ? player
+                            : Bukkit.getOnlinePlayers().stream().findFirst().orElse(null);
+                    if (via != null) {
+                        via.sendPluginMessage(this, ProxyVoteMessage.CHANNEL, ack);
                     }
                 }));
     }
@@ -236,6 +248,20 @@ public final class VoteBridgePlugin extends JavaPlugin {
         } catch (IOException error) {
             platform.warn("votes.yml could not be saved. Votes stay in memory and saving is tried again in "
                     + FLUSH_SECONDS + " seconds.", error);
+        }
+    }
+
+    // Runs every second, so a failure is reported once until a save works again.
+    private void flushUrgent() {
+        try {
+            store.flushUrgent();
+            saveFailed = false;
+        } catch (IOException error) {
+            if (!saveFailed) {
+                saveFailed = true;
+                platform.warn("votes.yml could not be saved. Votes stay in memory and saving is tried again"
+                        + " with the next change and every " + FLUSH_SECONDS + " seconds.", error);
+            }
         }
     }
 

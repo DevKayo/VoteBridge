@@ -77,29 +77,33 @@ public final class VotePoller implements Runnable {
         byPlayer.forEach(this::rewardPlayer);
     }
 
+    // Votes are marked handled only inside the task, so a task that never runs (the server
+    // shuts down first) leaves them unclaimed for the next poll instead of losing them.
     private void rewardPlayer(String player, List<RemoteVote> votes) {
-        List<RemoteVote> fresh = new ArrayList<>();
-        for (RemoteVote vote : votes) {
-            if (store.markHandled(vote.id())) {
-                fresh.add(vote);
-            }
-        }
-        platform.sync(() -> {
-            boolean complete = true;
-            for (RemoteVote vote : fresh) {
-                try {
-                    Debug.vote(platform, debug, "the site API", player, site);
-                    sink.accept(player, site, false, vote.createdAt());
-                } catch (RuntimeException error) {
-                    store.forgetHandled(vote.id());
-                    complete = false;
-                    platform.warn("Could not reward the polled vote of " + player, error);
+        try {
+            platform.sync(() -> {
+                boolean complete = true;
+                for (RemoteVote vote : votes) {
+                    if (!store.markHandled(vote.id())) {
+                        continue;
+                    }
+                    try {
+                        Debug.vote(platform, debug, "the site API", player, site);
+                        sink.accept(player, site, false, vote.createdAt());
+                    } catch (RuntimeException error) {
+                        store.forgetHandled(vote.id());
+                        complete = false;
+                        platform.warn("Could not reward the polled vote of " + player, error);
+                    }
                 }
-            }
-            if (complete) {
-                platform.async(() -> claim(player));
-            }
-        });
+                if (complete) {
+                    platform.async(() -> claim(player));
+                }
+            });
+        } catch (RuntimeException shuttingDown) {
+            platform.info("The polled votes of " + player + " could not be handed to the server, which is"
+                    + " probably shutting down. They stay unclaimed on the site and are fetched again.");
+        }
     }
 
     private void claim(String player) {

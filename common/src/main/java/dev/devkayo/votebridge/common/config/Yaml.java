@@ -14,7 +14,10 @@ public final class Yaml {
 
     private static final int MAX_CODE_POINTS = 8 * 1024 * 1024;
 
-    /** votes.yml is never pruned and grows by roughly 85 characters per voter. */
+    /**
+     * votes.yml is never pruned and grows by roughly 85 characters per voter, on a
+     * network backend by up to 64 vote ids (20 characters each) per recent voter.
+     */
     public static final int MAX_STORE_CODE_POINTS = 64 * 1024 * 1024;
 
     private Yaml() {

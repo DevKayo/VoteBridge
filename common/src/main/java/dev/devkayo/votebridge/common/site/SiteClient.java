@@ -12,6 +12,9 @@ import java.time.Instant;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import dev.devkayo.votebridge.common.config.Section;
 import dev.devkayo.votebridge.common.config.SiteSettings;
 import dev.devkayo.votebridge.common.config.Yaml;
@@ -102,7 +105,7 @@ public final class SiteClient implements VoteApi {
             Thread.currentThread().interrupt();
             throw new IOException("Request interrupted", interrupted);
         }
-        String body = read(response.body());
+        String body = read(response.body(), TIMEOUT);
         int status = response.statusCode();
         if (status / 100 == 3) {
             String target = response.headers().firstValue("Location").orElse("another address");
@@ -119,13 +122,45 @@ public final class SiteClient implements VoteApi {
         }
     }
 
-    private static String read(InputStream stream) throws IOException {
+    /**
+     * The request timeout only covers the wait for the headers, so a server that
+     * sends the body slowly or stops halfway would block the poller for good.
+     * Closing the stream from the timer ends a blocked read.
+     */
+    static String read(InputStream stream, Duration deadline) throws IOException {
+        AtomicBoolean timedOut = new AtomicBoolean();
+        CompletableFuture<Void> watch = new CompletableFuture<>();
+        watch.orTimeout(deadline.toMillis(), TimeUnit.MILLISECONDS).whenComplete((done, error) -> {
+            if (error != null) {
+                timedOut.set(true);
+                try {
+                    stream.close();
+                } catch (IOException ignored) {
+                    // the reader fails on its own
+                }
+            }
+        });
         try (InputStream in = stream) {
-            byte[] bytes = in.readNBytes(MAX_BODY_BYTES + 1);
+            byte[] bytes;
+            try {
+                bytes = in.readNBytes(MAX_BODY_BYTES + 1);
+            } catch (IOException error) {
+                if (timedOut.get()) {
+                    throw new IOException("The API answer did not arrive completely within "
+                            + deadline.toSeconds() + " seconds", error);
+                }
+                throw error;
+            }
+            if (timedOut.get()) {
+                throw new IOException("The API answer did not arrive completely within "
+                        + deadline.toSeconds() + " seconds");
+            }
             if (bytes.length > MAX_BODY_BYTES) {
                 throw new IOException("The API answer is larger than " + MAX_BODY_BYTES + " bytes");
             }
             return new String(bytes, StandardCharsets.UTF_8);
+        } finally {
+            watch.complete(null);
         }
     }
 

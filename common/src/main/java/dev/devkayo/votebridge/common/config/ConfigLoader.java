@@ -57,7 +57,8 @@ public final class ConfigLoader {
                 VotifierMode.parse(votifierSection.string("mode", "AUTO")),
                 votifierSection.string("host", "0.0.0.0"),
                 votifierSection.integer("port", VotifierSettings.DEFAULT_PORT),
-                votifierSection.string("token", ""));
+                votifierSection.string("token", ""),
+                votifierSection.bool("v1", true));
 
         Section rewardSection = root.section("rewards");
         Reward defaultReward = reward(rewardSection.section("default"), "rewards.default");

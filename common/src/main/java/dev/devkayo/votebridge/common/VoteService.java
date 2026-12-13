@@ -69,16 +69,47 @@ public final class VoteService implements VoteSink {
         handleVote(player, source, castAt, null);
     }
 
-    /** The proxy already checked the vote and gave it its numbers; they replace the local counting. */
     @Override
-    public PlayerVotes acceptForwarded(String player, String site, Instant castAt, NetworkCount count) {
+    public void acceptVotifier(String player, String site, Instant sent) {
+        if (sent != null && VoteInput.validPlayer(player)
+                && !store.firstVotifierDelivery(player, VoteInput.site(site), sent)) {
+            platform.info("Vote for " + player + " from " + VoteInput.site(site) + ": the site sent the same"
+                    + " vote again over Votifier, skipped.");
+            return;
+        }
+        accept(player, site, true, sent == null ? clock.instant() : sent);
+    }
+
+    /**
+     * The proxy already checked the vote and gave it its numbers; they replace the
+     * local counting. A resend of a vote handled here before only reports the counts.
+     */
+    @Override
+    public PlayerVotes acceptForwarded(String player, String site, Instant castAt, NetworkCount count, long id) {
         if (!VoteInput.validPlayer(player)) {
             VoteInput.reportRejected(platform, player, site);
             return PlayerVotes.NONE;
         }
         String source = VoteInput.site(site);
-        store.recordVote(player, source, castAt);
-        handleVote(player, source, castAt, count);
+        if (!store.markForwarded(player, id)) {
+            platform.info("Vote for " + player + " from " + source + ": the proxy sent it again because the"
+                    + " confirmation did not reach it. It was already handled here, so it is not paid twice.");
+            return store.votes(player);
+        }
+        PlayerVotes before = store.votes(player);
+        try {
+            store.recordVote(player, source, castAt);
+            handleVote(player, source, castAt, count);
+        } catch (RuntimeException error) {
+            PlayerVotes after = store.votes(player);
+            if (after.total() == before.total() && after.queued() == before.queued()) {
+                store.forgetForwarded(player, id);
+                throw error;
+            }
+            // Counted and partly paid out: a resend would pay the rest twice.
+            platform.warn("The vote for " + player + " from " + source + " was counted, but handing out its"
+                    + " reward failed partway. It is not repeated, so nothing is paid twice.", error);
+        }
         return store.votes(player);
     }
 
@@ -127,6 +158,7 @@ public final class VoteService implements VoteSink {
         return (int) (sequence % config.voteParty().votesNeeded());
     }
 
+    @Override
     public PlayerVotes votes(String player) {
         return store.votes(player);
     }

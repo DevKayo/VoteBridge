@@ -9,6 +9,7 @@ import java.net.SocketException;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -34,10 +35,18 @@ public final class VotifierIntake {
     private volatile VotifierMode configured = VotifierMode.AUTO;
     private volatile VotifierMode active = VotifierMode.OFF;
     private volatile boolean tokenSet;
+    private volatile boolean v1 = true;
     private volatile String listening = NO_PORT;
     private volatile String summary = "off.";
     private VotifierKeys keys;
     private VotifierServer server;
+    /** What the running listener was started with; null while none runs. */
+    private Listening running;
+    /** Outlives restarts, so a reload does not let an old v1 block in again. */
+    private final ReplayGuard replays = VotifierServer.replayGuard();
+
+    private record Listening(String host, int port, String token, boolean debug, String publicKey) {
+    }
 
     public VotifierIntake(Platform platform, Path dataFolder) {
         this.platform = platform;
@@ -68,22 +77,50 @@ public final class VotifierIntake {
         switch (active) {
             case OFF -> summary = "off, so only the site API delivers votes.";
             case NUVOTIFIER -> nuVotifier(nuVotifierUsable);
-            default -> listen(settings, debug, sink);
+            default -> listen(settings, debug, sink, settings.v1() ? loadKeys() : null);
         }
     }
 
+    /**
+     * Applies changed settings. A listener whose address, token, keys and debug
+     * switch stay the same keeps running, so a reload does not drop votes that
+     * arrive in the meantime or log a new bind.
+     */
     public void restart(VotifierSettings settings, boolean nuVotifierUsable, boolean debug,
             Supplier<VoteSink> sink) {
+        VotifierMode next = resolve(settings.mode(), nuVotifierUsable);
+        if (next == VotifierMode.SELF && server != null && running != null && settings.tokenSet()) {
+            VotifierKeys fresh = settings.v1() ? loadKeys() : null;
+            if (running.equals(listening(settings, debug, fresh))) {
+                configured = settings.mode();
+                return;
+            }
+            stop();
+            configured = settings.mode();
+            active = next;
+            listen(settings, debug, sink, fresh);
+            return;
+        }
         stop();
         start(settings, nuVotifierUsable, debug, sink);
     }
 
+    VotifierServer server() {
+        return server;
+    }
+
     public void stop() {
         listening = NO_PORT;
+        running = null;
         if (server != null) {
             server.close();
             server = null;
         }
+    }
+
+    private static Listening listening(VotifierSettings settings, boolean debug, VotifierKeys keys) {
+        return new Listening(settings.host(), settings.port(), settings.token(), debug,
+                keys == null ? "" : Base64.getEncoder().encodeToString(keys.publicKey().getEncoded()));
     }
 
     /**
@@ -96,7 +133,8 @@ public final class VotifierIntake {
                 active + (configured == active ? "" : " (config: " + configured + ")"));
         fields.put("votifier-label-listening", listening);
         fields.put("votifier-label-key",
-                keys == null ? "none loaded" : keys.publicKeyFile().toString());
+                !v1 ? "Votifier 1 switched off (votifier.v1)"
+                        : keys == null ? "none loaded" : keys.publicKeyFile().toString());
         fields.put("votifier-label-token", tokenSet ? "set in config.yml" : "not set");
         return fields;
     }
@@ -121,12 +159,13 @@ public final class VotifierIntake {
                 + " in listener, then run /vb reload.");
     }
 
-    private void listen(VotifierSettings settings, boolean debug, Supplier<VoteSink> sink) {
-        keys = loadKeys();
+    private void listen(VotifierSettings settings, boolean debug, Supplier<VoteSink> sink, VotifierKeys loaded) {
+        keys = loaded;
+        v1 = settings.v1();
         VotifierSettings withToken = settings.withToken(token(settings));
         tokenSet = withToken.tokenSet();
 
-        VotifierServer listener = VotifierServer.of(platform, withToken, keys, sink, debug);
+        VotifierServer listener = VotifierServer.of(platform, withToken, keys, sink, debug, replays);
         try {
             listener.start();
         } catch (IOException failure) {
@@ -134,9 +173,11 @@ public final class VotifierIntake {
             return;
         }
         server = listener;
+        running = listening(withToken, debug, keys);
         listening = listener.boundAddress();
-        summary = "the built in listener on " + listener.boundAddress() + ", public key for older"
-                + " vote sites in " + (keys == null ? "none" : keys.publicKeyFile()) + ".";
+        summary = "the built in listener on " + listener.boundAddress() + (settings.v1()
+                ? ", public key for older vote sites in " + (keys == null ? "none" : keys.publicKeyFile()) + "."
+                : ", Votifier 1 switched off (votifier.v1).");
     }
 
     private void bindFailed(VotifierSettings settings, IOException failure) {

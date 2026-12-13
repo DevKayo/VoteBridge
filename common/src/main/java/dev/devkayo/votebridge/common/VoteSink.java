@@ -15,11 +15,27 @@ public interface VoteSink {
     int claim(String player);
 
     /**
-     * A vote a proxy forwarded together with the numbers it gave it. Returns the
-     * player's counts afterwards, which go back to the proxy in the ack.
+     * A vote that came over Votifier. {@code sent} is the cast time the vote site
+     * sent, null when it sent none; a sink may drop a delivery that repeats one.
      */
-    default PlayerVotes acceptForwarded(String player, String site, Instant castAt, NetworkCount count) {
+    default void acceptVotifier(String player, String site, Instant sent) {
+        accept(player, site, true, sent == null ? Instant.now() : sent);
+    }
+
+    /**
+     * A vote a proxy forwarded together with the numbers it gave it. {@code id}
+     * is the same on every send of the vote, so a resend after a lost ack is not
+     * rewarded twice. Returns the player's counts afterwards, which go back to the
+     * proxy in the ack. Throws when the vote could not be handled; it is then not
+     * acked and the proxy sends it again.
+     */
+    default PlayerVotes acceptForwarded(String player, String site, Instant castAt, NetworkCount count, long id) {
         accept(player, site, false, castAt);
+        return PlayerVotes.NONE;
+    }
+
+    /** The player's counts as this sink knows them; {@link PlayerVotes#NONE} where it keeps none. */
+    default PlayerVotes votes(String player) {
         return PlayerVotes.NONE;
     }
 

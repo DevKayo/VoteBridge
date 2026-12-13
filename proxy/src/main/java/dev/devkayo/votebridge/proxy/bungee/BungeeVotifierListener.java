@@ -30,6 +30,7 @@ final class BungeeVotifierListener implements Listener {
         if (player == null || player.isBlank()) {
             return;
         }
-        runtime.sink().accept(player.trim(), vote.getServiceName(), true, VoteInput.castAt(vote.getTimeStamp(), Instant.now()));
+        runtime.sink().acceptVotifier(player.trim(), vote.getServiceName(),
+                VoteInput.sentCastAt(vote.getTimeStamp(), Instant.now()));
     }
 }

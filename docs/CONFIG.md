@@ -87,12 +87,15 @@ votifier:
   token: ""
 ```
 
+`v1` is not in the shipped file; add it under `votifier` to switch Votifier 1 off.
+
 | Key | Default | Description |
 |---|---|---|
 | `mode` | `AUTO` | `AUTO`: use NuVotifier's event if NuVotifier is installed, otherwise the built-in listener. `SELF`: always the built-in listener. `NUVOTIFIER`: only NuVotifier, no intake without it. `OFF`: no vote intake. |
 | `host` | `0.0.0.0` | Address to bind. `0.0.0.0` means all addresses. |
 | `port` | `8192` | Port to bind, and the port you give the vote sites. |
 | `token` | empty | Votifier v2 token. Generated on first start when empty. |
+| `v1` | `true` | `false` turns off votes in the old RSA format of Votifier 1 on the built-in listener. Only v2 (token) votes are taken in then. |
 
 On Velocity the plugin does not read NuVotifier's votes, so `AUTO` always uses
 the built-in listener there and `NUVOTIFIER` receives nothing. Remove NuVotifier
@@ -105,6 +108,14 @@ first start.
 
 The token is written into `config.yml` and never printed to the log. It is a
 credential, like `private.key`.
+
+`/vb reload` (and every change in the `/vb` window) only rebinds the port when
+`mode`, `host`, `port`, `token`, `v1`, `debug` or the RSA pair changed, or when
+the last bind failed. Otherwise the listener keeps running.
+
+A Votifier vote that arrives a second time with the same player, site and cast
+time (the vote site retried a delivery it thought failed) is skipped. Only a
+timestamp the site sent counts; a vote without one is never taken for a repeat.
 
 ## site
 
@@ -229,6 +240,16 @@ proxy:
 Votes forwarded from the proxy are signed with HMAC-SHA256 using this secret,
 contain no commands, are valid for 60 seconds and cannot be replayed. A single
 server without a proxy can ignore it.
+
+Every forwarded vote has an id that stays the same when the proxy sends it
+again, also after a proxy restart. A vote the proxy gets no confirmation for
+within 15 seconds is sent again on the player's next join. Each backend
+remembers the ids it handled in `votes.yml` (the last 64 per player, until 60
+days after the player's last vote there), so the same backend does not pay a
+vote twice when its confirmation got lost. When the voter already left, the
+backend confirms over any other player on it. Only if nobody is left on that
+backend to carry the confirmation can the resend reach another backend, which
+does not know the id and pays the vote.
 
 Each jar generates its own random secret on first start, so a new network does
 not match. Run `/vb proxysecret` on the proxy console (it is refused for
@@ -463,6 +484,9 @@ offline:
 Queued rewards are handed out on the player's next join or with `/vote claim`,
 and the player sees `messages.claimed`. They are stored under the player's
 `queue` in `plugins/VoteBridge/votes.yml`.
+
+`votes.yml` is written within a second after a vote, a queue change or a mark
+against double rewards, and every 30 seconds otherwise.
 
 A queued vote counts when its reward is handed out: totals, milestones and the
 vote party advance on join, not before. `%votebridge_queued%` shows what is

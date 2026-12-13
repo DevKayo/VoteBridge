@@ -85,7 +85,7 @@ public final class VotifierServer implements AutoCloseable {
     private final boolean debug;
     private final SecureRandom random = new SecureRandom();
     private final Map<Object, Integer> open = new HashMap<>();
-    private final ReplayGuard replays = new ReplayGuard(REPLAY_MILLIS, REPLAY_CAPACITY);
+    private final ReplayGuard replays;
     private final Rejections busy = new Rejections(SUMMARY_MILLIS);
     private final Rejections undecryptable = new Rejections(SUMMARY_MILLIS);
     private final Rejections notAVote = new Rejections(SUMMARY_MILLIS);
@@ -104,6 +104,12 @@ public final class VotifierServer implements AutoCloseable {
 
     VotifierServer(Platform platform, String host, int port, String token, VotifierKeys keys,
             Supplier<VoteSink> sink, int deadlineMillis, int perRemote, boolean debug) {
+        this(platform, host, port, token, keys, sink, deadlineMillis, perRemote, debug, replayGuard());
+    }
+
+    private VotifierServer(Platform platform, String host, int port, String token, VotifierKeys keys,
+            Supplier<VoteSink> sink, int deadlineMillis, int perRemote, boolean debug, ReplayGuard replays) {
+        this.replays = replays;
         this.platform = platform;
         this.host = host;
         this.port = port;
@@ -117,8 +123,18 @@ public final class VotifierServer implements AutoCloseable {
 
     public static VotifierServer of(Platform platform, VotifierSettings settings, VotifierKeys keys,
             Supplier<VoteSink> sink, boolean debug) {
+        return of(platform, settings, keys, sink, debug, replayGuard());
+    }
+
+    /** With a guard that outlives this listener, so a restart does not let old v1 blocks in again. */
+    static VotifierServer of(Platform platform, VotifierSettings settings, VotifierKeys keys,
+            Supplier<VoteSink> sink, boolean debug, ReplayGuard replays) {
         return new VotifierServer(platform, settings.host(), settings.port(), settings.token(), keys, sink,
-                DEFAULT_DEADLINE_MILLIS, debug);
+                DEFAULT_DEADLINE_MILLIS, PER_REMOTE, debug, replays);
+    }
+
+    static ReplayGuard replayGuard() {
+        return new ReplayGuard(REPLAY_MILLIS, REPLAY_CAPACITY);
     }
 
     public void start() throws IOException {
@@ -370,8 +386,8 @@ public final class VotifierServer implements AutoCloseable {
         if (target == null) {
             return;
         }
-        Instant castAt = VoteInput.castAt(timestamp, Instant.now());
-        platform.sync(() -> target.accept(username, source, true, castAt));
+        Instant sent = VoteInput.sentCastAt(timestamp, Instant.now());
+        platform.sync(() -> target.acceptVotifier(username, source, sent));
     }
 
     // The HMAC covers the payload string exactly as received; re-serialising it would not match.

@@ -15,6 +15,14 @@ final class FakePlatform implements Platform {
     final Set<String> online = new HashSet<>();
     final Set<String> permissions = new HashSet<>();
     final List<String> titles = new ArrayList<>();
+    /** Thrown once by the next {@link #isOnline} call. */
+    RuntimeException onlineFailure;
+    /** Thrown once by the next {@link #sendMessage} call. */
+    RuntimeException messageFailure;
+    /** Thrown by {@link #sync}, like a scheduler that refuses tasks while the plugin shuts down. */
+    RuntimeException syncFailure;
+    /** Drops tasks handed to {@link #sync}, like a server that stops before running them. */
+    boolean dropSync;
 
     @Override
     public void runConsoleCommand(String command) {
@@ -23,6 +31,11 @@ final class FakePlatform implements Platform {
 
     @Override
     public void sendMessage(String player, String message) {
+        RuntimeException failure = messageFailure;
+        if (failure != null) {
+            messageFailure = null;
+            throw failure;
+        }
         messages.add(player + ": " + message);
     }
 
@@ -38,6 +51,11 @@ final class FakePlatform implements Platform {
 
     @Override
     public boolean isOnline(String player) {
+        RuntimeException failure = onlineFailure;
+        if (failure != null) {
+            onlineFailure = null;
+            throw failure;
+        }
         return online.contains(player);
     }
 
@@ -58,7 +76,12 @@ final class FakePlatform implements Platform {
 
     @Override
     public void sync(Runnable task) {
-        task.run();
+        if (syncFailure != null) {
+            throw syncFailure;
+        }
+        if (!dropSync) {
+            task.run();
+        }
     }
 
     @Override

@@ -36,6 +36,8 @@ public final class ProxyRuntime {
 
     private static final String CONFIG_FILE = "config.yml";
     private static final long FLUSH_SECONDS = 30L;
+    /** How soon a vote, a queue change or a mark against double rewards reaches the disk. */
+    private static final long SAVE_SECONDS = 1L;
     private static final long SWEEP_SECONDS = 5L;
     /** The menu shows at most ten top voters. */
     private static final int SYNC_TOP = 10;
@@ -46,14 +48,18 @@ public final class ProxyRuntime {
     private final ForwardSender sender;
     private final boolean nuVotifierUsable;
 
-    private VotifierIntake votifier;
-    private VoteStore store;
+    private volatile VotifierIntake votifier;
+    private volatile VoteStore store;
     private VoteService rewardService;
-    private VoteSink sink;
+    /** Kept across reloads, so acks for votes sent before a reload still find their vote. */
+    private volatile ForwardingSink forwarder;
+    private volatile VoteSink sink;
     private volatile PluginConfig config = PluginConfig.defaults();
     private Platform.Cancellable poller;
     private Platform.Cancellable flusher;
+    private Platform.Cancellable saver;
     private Platform.Cancellable sweeper;
+    private volatile boolean saveFailed;
     private Runnable modeListener = () -> {
     };
 
@@ -87,6 +93,7 @@ public final class ProxyRuntime {
         votifier = new VotifierIntake(platform, folder);
         votifier.start(config.votifier(), nuVotifierUsable, config.debug(), this::sink);
         flusher = platform.repeatAsync(this::flush, FLUSH_SECONDS, FLUSH_SECONDS);
+        saver = platform.repeatAsync(this::flushUrgent, SAVE_SECONDS, SAVE_SECONDS);
         sweeper = platform.repeatAsync(this::sweep, SWEEP_SECONDS, SWEEP_SECONDS);
         startPoller();
         startSiteIntro();
@@ -100,9 +107,11 @@ public final class ProxyRuntime {
         votifier.stop();
         cancel(poller);
         cancel(flusher);
+        cancel(saver);
         cancel(sweeper);
         poller = null;
         flusher = null;
+        saver = null;
         sweeper = null;
         if (sink instanceof ForwardingSink forwarding) {
             forwarding.returnPending();
@@ -117,10 +126,11 @@ public final class ProxyRuntime {
             return false;
         }
         config = loaded;
-        if (sink instanceof ForwardingSink forwarding) {
+        VoteSink previous = sink;
+        sink = buildSink();
+        if (previous instanceof ForwardingSink forwarding && previous != sink) {
             forwarding.returnPending();
         }
-        sink = buildSink();
         votifier.restart(config.votifier(), nuVotifierUsable, config.debug(), this::sink);
         cancel(poller);
         poller = null;
@@ -154,7 +164,8 @@ public final class ProxyRuntime {
     }
 
     public void acknowledge(byte[] data) {
-        if (sink instanceof ForwardingSink forwarding) {
+        ForwardingSink forwarding = forwarder;
+        if (forwarding != null) {
             forwarding.acknowledge(data);
         }
     }
@@ -259,7 +270,10 @@ public final class ProxyRuntime {
         if (config.execute() == ExecuteMode.SERVER) {
             String warning = ProxySecret.forwardingWarning(config.proxySecret(), configFile());
             if (warning == null) {
-                return new ForwardingSink(platform, store, () -> config, sender);
+                if (forwarder == null) {
+                    forwarder = new ForwardingSink(platform, store, () -> config, sender);
+                }
+                return forwarder;
             }
             platform.warn(warning);
         }
@@ -323,6 +337,20 @@ public final class ProxyRuntime {
         } catch (IOException error) {
             platform.warn("votes.yml could not be saved. Votes stay in memory and saving is tried again in "
                     + FLUSH_SECONDS + " seconds.", error);
+        }
+    }
+
+    // Runs every second, so a failure is reported once until a save works again.
+    private void flushUrgent() {
+        try {
+            store.flushUrgent();
+            saveFailed = false;
+        } catch (IOException error) {
+            if (!saveFailed) {
+                saveFailed = true;
+                platform.warn("votes.yml could not be saved. Votes stay in memory and saving is tried again"
+                        + " with the next change and every " + FLUSH_SECONDS + " seconds.", error);
+            }
         }
     }
 

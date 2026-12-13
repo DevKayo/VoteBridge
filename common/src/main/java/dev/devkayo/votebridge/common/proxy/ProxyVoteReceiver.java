@@ -85,9 +85,11 @@ public final class ProxyVoteReceiver {
         if (message == null) {
             return;
         }
-        // Repeats are acked too, so the proxy stops resending.
+        // Repeats are acked too, so the proxy stops resending. A resend after a lost ack has the
+        // same nonce but usually arrives much later; the sink recognises that one by its id.
         if (!remember(message)) {
-            reply.accept(message.acknowledgement(settings.proxySecret(), -1, -1));
+            PlayerVotes counts = sink.get().votes(message.player());
+            reply.accept(message.acknowledgement(settings.proxySecret(), counts.total(), counts.month()));
             return;
         }
         if (!greeted) {
@@ -97,13 +99,22 @@ public final class ProxyVoteReceiver {
                     + " share the same proxy.secret.");
         }
         Debug.vote(platform, settings.debug(), "the proxy", message.player(), message.site());
-        PlayerVotes after = PlayerVotes.NONE;
+        PlayerVotes after;
         try {
             after = sink.get().acceptForwarded(message.player(), message.site(),
-                    Instant.ofEpochMilli(message.castAt()), message.count());
-        } finally {
-            reply.accept(message.acknowledgement(settings.proxySecret(), after.total(), after.month()));
+                    Instant.ofEpochMilli(message.castAt()), message.count(), message.nonce());
+        } catch (RuntimeException error) {
+            // Without an ack the proxy keeps the vote and sends it again on the next join.
+            forget(message);
+            platform.warn("Could not handle the vote for " + message.player() + " that the proxy forwarded."
+                    + " It was not confirmed, so the proxy sends it again on the next join.", error);
+            return;
         }
+        reply.accept(message.acknowledgement(settings.proxySecret(), after.total(), after.month()));
+    }
+
+    private synchronized void forget(ProxyVoteMessage message) {
+        seen.remove(message.player() + '\u0000' + message.nonce());
     }
 
     private synchronized boolean remember(ProxyVoteMessage message) {

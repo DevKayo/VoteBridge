@@ -25,9 +25,14 @@ class ProxyVoteReceiverTest {
     private static final class Sink implements VoteSink {
 
         final List<String> accepted = new ArrayList<>();
+        boolean failOnce;
 
         @Override
         public void accept(String player, String site, boolean fromVotifier, Instant castAt) {
+            if (failOnce) {
+                failOnce = false;
+                throw new IllegalStateException("could not hand out the reward");
+            }
             accepted.add(player + "@" + site);
         }
 
@@ -61,6 +66,23 @@ class ProxyVoteReceiverTest {
         }
 
         assertEquals(3, fixture.sink().accepted.size(), fixture.sink().accepted.toString());
+    }
+
+    @Test
+    void aVoteThatFailedIsNotAckedAndCountsWhenSentAgain(@TempDir Path folder) {
+        Fixture fixture = fixture(folder, SECRET, false);
+        fixture.sink().failOnce = true;
+        byte[] packet = payload(SECRET);
+
+        fixture.receiver().receive(packet, NOW, fixture.acks()::add);
+
+        assertTrue(fixture.acks().isEmpty(), "a failed vote must not be acked");
+        assertTrue(fixture.sink().accepted.isEmpty());
+
+        fixture.receiver().receive(packet, NOW + 1_000L, fixture.acks()::add);
+
+        assertEquals(List.of("Notch@minecraftvote.net"), fixture.sink().accepted);
+        assertEquals(1, fixture.acks().size());
     }
 
     @Test

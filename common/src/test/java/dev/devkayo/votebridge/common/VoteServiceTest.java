@@ -2,6 +2,7 @@ package dev.devkayo.votebridge.common;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Path;
@@ -19,6 +20,8 @@ import dev.devkayo.votebridge.common.config.Reward;
 import dev.devkayo.votebridge.common.config.VoteParty;
 import dev.devkayo.votebridge.common.reward.PlatformDispatcher;
 import dev.devkayo.votebridge.common.reward.RewardEngine;
+import dev.devkayo.votebridge.common.store.NetworkCount;
+import dev.devkayo.votebridge.common.store.PlayerVotes;
 import dev.devkayo.votebridge.common.store.VoteStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -53,6 +56,98 @@ class VoteServiceTest {
         VoteService service = new VoteService(
                 platform, store, new RewardEngine(new PlatformDispatcher(platform)), config);
         return new Fixture(platform, store, service);
+    }
+
+    @Test
+    void aForwardedVoteSentAgainIsNotPaidTwiceEvenAfterARestart(@TempDir Path folder) throws Exception {
+        PluginConfig config = config(Milestones.disabled(), VoteParty.disabled(), OfflineSettings.defaults());
+        Fixture fixture = fixture(folder, config);
+        fixture.platform().online.add("Notch");
+        Instant castAt = Instant.now();
+
+        PlayerVotes first = fixture.service().acceptForwarded("Notch", "somelist.com", castAt,
+                new NetworkCount(1, 1, 1), 42L);
+        PlayerVotes repeat = fixture.service().acceptForwarded("Notch", "somelist.com", castAt,
+                new NetworkCount(1, 1, 1), 42L);
+        fixture.store().flush();
+
+        VoteStore reopened = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        reopened.load();
+        VoteService restarted = new VoteService(fixture.platform(), reopened,
+                new RewardEngine(new PlatformDispatcher(fixture.platform())), config);
+        PlayerVotes afterRestart = restarted.acceptForwarded("Notch", "somelist.com", castAt,
+                new NetworkCount(1, 1, 1), 42L);
+
+        assertEquals(List.of("give Notch diamond 1"), fixture.platform().commands);
+        assertEquals(1, first.total());
+        assertEquals(1, repeat.total());
+        assertEquals(1, afterRestart.total());
+
+        restarted.acceptForwarded("Notch", "somelist.com", castAt, new NetworkCount(2, 2, 2), 43L);
+        assertEquals(2, fixture.platform().commands.size(), "another vote id is paid");
+    }
+
+    @Test
+    void aForwardedVoteThatFailedIsPaidWhenSentAgain(@TempDir Path folder) {
+        Fixture fixture = fixture(folder,
+                config(Milestones.disabled(), VoteParty.disabled(), OfflineSettings.defaults()));
+        fixture.platform().online.add("Notch");
+        fixture.platform().onlineFailure = new IllegalStateException("server busy");
+        Instant castAt = Instant.now();
+
+        assertThrows(IllegalStateException.class, () -> fixture.service().acceptForwarded(
+                "Notch", "somelist.com", castAt, new NetworkCount(1, 1, 1), 42L));
+        assertTrue(fixture.platform().commands.isEmpty());
+
+        fixture.service().acceptForwarded("Notch", "somelist.com", castAt, new NetworkCount(1, 1, 1), 42L);
+
+        assertEquals(List.of("give Notch diamond 1"), fixture.platform().commands);
+    }
+
+    @Test
+    void aForwardedVoteThatFailedHalfwayIsNotPaidAgain(@TempDir Path folder) {
+        Fixture fixture = fixture(folder,
+                config(Milestones.disabled(), VoteParty.disabled(), OfflineSettings.defaults()));
+        fixture.platform().online.add("Notch");
+        fixture.platform().messageFailure = new IllegalStateException("chat is broken");
+        Instant castAt = Instant.now();
+
+        PlayerVotes first = fixture.service().acceptForwarded(
+                "Notch", "somelist.com", castAt, new NetworkCount(1, 1, 1), 42L);
+        PlayerVotes resent = fixture.service().acceptForwarded(
+                "Notch", "somelist.com", castAt, new NetworkCount(1, 1, 1), 42L);
+
+        assertEquals(List.of("give Notch diamond 1"), fixture.platform().commands);
+        assertEquals(1, first.total());
+        assertEquals(1, resent.total());
+    }
+
+    @Test
+    void theSameVotifierDeliveryIsPaidOnce(@TempDir Path folder) {
+        Fixture fixture = fixture(folder,
+                config(Milestones.disabled(), VoteParty.disabled(), OfflineSettings.defaults()));
+        fixture.platform().online.add("Notch");
+        Instant castAt = Instant.now().minusSeconds(3_600);
+
+        fixture.service().acceptVotifier("Notch", "somelist.com", castAt);
+        fixture.service().acceptVotifier("Notch", "somelist.com", castAt);
+        fixture.service().acceptVotifier("Notch", "otherlist.com", castAt);
+        fixture.service().acceptVotifier("Notch", "somelist.com", castAt.plusSeconds(1));
+
+        assertEquals(3, fixture.platform().commands.size(), fixture.platform().commands.toString());
+        assertEquals(3, fixture.service().votes("Notch").total());
+    }
+
+    @Test
+    void votifierVotesWithoutTimestampAreNeverTakenForRepeats(@TempDir Path folder) {
+        Fixture fixture = fixture(folder,
+                config(Milestones.disabled(), VoteParty.disabled(), OfflineSettings.defaults()));
+        fixture.platform().online.add("Notch");
+
+        fixture.service().acceptVotifier("Notch", "somelist.com", null);
+        fixture.service().acceptVotifier("Notch", "somelist.com", null);
+
+        assertEquals(2, fixture.platform().commands.size(), fixture.platform().commands.toString());
     }
 
     @Test

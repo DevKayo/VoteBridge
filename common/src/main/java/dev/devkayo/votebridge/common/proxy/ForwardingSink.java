@@ -1,5 +1,6 @@
 package dev.devkayo.votebridge.common.proxy;
 
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -23,7 +24,9 @@ import dev.devkayo.votebridge.common.store.VoteStore;
  * <p>The proxy is the one place that counts votes on a network. A vote gets its
  * numbers (total, month, place in the vote party sequence) the first time it
  * is handed to a backend, like a single server counts a queued vote when its
- * reward is paid. A vote that is sent again after a missing ack keeps them.
+ * reward is paid. A vote that is sent again after a missing ack keeps them, and
+ * its id, which goes out as the nonce: the backend remembers the ids it handled,
+ * so an ack lost on the way back does not pay the vote twice.
  */
 public final class ForwardingSink implements VoteSink {
 
@@ -43,6 +46,10 @@ public final class ForwardingSink implements VoteSink {
     private final Supplier<PluginConfig> config;
     private final ForwardSender sender;
     private final LongSupplier clock;
+    private static final SecureRandom IDS = new SecureRandom();
+
+    /** Guards moving a vote between {@code pending}, {@code requeued} and the queue. */
+    private final Object lock = new Object();
     private final Map<Long, Pending> pending = new ConcurrentHashMap<>();
     private final Map<Long, Pending> requeued = new LinkedHashMap<>();
     private final OncePer hint = new OncePer(HINT_MILLIS);
@@ -59,6 +66,17 @@ public final class ForwardingSink implements VoteSink {
         this.config = config;
         this.sender = sender;
         this.clock = clock;
+    }
+
+    @Override
+    public void acceptVotifier(String player, String site, Instant sent) {
+        if (sent != null && VoteInput.validPlayer(player)
+                && !store.firstVotifierDelivery(player, VoteInput.site(site), sent)) {
+            platform.info("Vote for " + player + " from " + VoteInput.site(site) + ": the site sent the same"
+                    + " vote again over Votifier, skipped.");
+            return;
+        }
+        accept(player, site, true, sent == null ? Instant.ofEpochMilli(clock.getAsLong()) : sent);
     }
 
     @Override
@@ -130,13 +148,14 @@ public final class ForwardingSink implements VoteSink {
                     + " format. Votes keep arriving, but network-wide counts only work when every backend"
                     + " and the proxy run the same version. Update the server jar on every backend.");
         }
-        Pending answered = pending.remove(ack.nonce());
-        if (answered == null) {
-            synchronized (requeued) {
-                answered = requeued.remove(ack.nonce());
-            }
-            if (answered != null) {
-                store.removeQueued(answered.player(), answered.vote());
+        Pending answered;
+        synchronized (lock) {
+            answered = pending.remove(ack.nonce());
+            Pending late = requeued.remove(ack.nonce());
+            if (late != null) {
+                // The ack may belong to an earlier send of a vote that waits in the queue again.
+                store.removeQueued(late.player(), late.vote());
+                answered = answered == null ? late : answered;
             }
         }
         // A backend that counted more votes before it joined the network passes its count on here.
@@ -150,27 +169,36 @@ public final class ForwardingSink implements VoteSink {
         long now = clock.getAsLong();
         for (Map.Entry<Long, Pending> entry : pending.entrySet()) {
             Pending vote = entry.getValue();
-            if (now - vote.sentAt() >= ACK_TIMEOUT_MILLIS && pending.remove(entry.getKey(), vote)) {
-                platform.info("Vote for " + vote.player() + " from " + vote.vote().site() + ": the backend"
-                        + " did not confirm it, so it waits on the proxy for the next join.");
-                if (hint.due(now)) {
-                    platform.warn("A backend did not confirm a forwarded vote, so it waits on the proxy."
-                            + " Either that backend runs an older VoteBridge than this proxy (update the"
-                            + " server jar there; proxy and backends must run the same version), or it"
-                            + " has a different proxy.secret (run /vb proxysecret on this console and"
-                            + " compare), or it has no VoteBridge server jar at all.");
+            if (now - vote.sentAt() < ACK_TIMEOUT_MILLIS) {
+                continue;
+            }
+            synchronized (lock) {
+                if (!pending.remove(entry.getKey(), vote)) {
+                    continue;
                 }
-                requeue(vote);
                 remember(entry.getKey(), vote, now);
+                requeue(vote);
+            }
+            platform.info("Vote for " + vote.player() + " from " + vote.vote().site() + ": the backend"
+                    + " did not confirm it, so it waits on the proxy for the next join.");
+            if (hint.due(now)) {
+                platform.warn("A backend did not confirm a forwarded vote, so it waits on the proxy."
+                        + " Either that backend runs an older VoteBridge than this proxy (update the"
+                        + " server jar there; proxy and backends must run the same version), or it"
+                        + " has a different proxy.secret (run /vb proxysecret on this console and"
+                        + " compare), or it has no VoteBridge server jar at all.");
             }
         }
     }
 
-    /** Requeues every vote still waiting for an ack; called on shutdown and reload. */
+    /** Requeues every vote still waiting for an ack; called on shutdown. */
     public void returnPending() {
         for (Map.Entry<Long, Pending> entry : pending.entrySet()) {
-            if (pending.remove(entry.getKey(), entry.getValue())) {
-                requeue(entry.getValue());
+            synchronized (lock) {
+                if (pending.remove(entry.getKey(), entry.getValue())) {
+                    remember(entry.getKey(), entry.getValue(), clock.getAsLong());
+                    requeue(entry.getValue());
+                }
             }
         }
     }
@@ -182,19 +210,34 @@ public final class ForwardingSink implements VoteSink {
         if (secret.isEmpty() || !sender.connected(player)) {
             return false;
         }
-        QueuedVote numbered = vote.count() == null
-                ? new QueuedVote(vote.site(), vote.castAt(), store.countNetworkVote(player))
-                : vote;
+        QueuedVote numbered = vote.count() == null ? vote.withCount(store.countNetworkVote(player)) : vote;
+        // Votes queued by an older version have no id yet; they get one on their first send from here.
+        if (numbered.id() == 0L) {
+            numbered = numbered.withId(newId());
+        }
         long now = clock.getAsLong();
         long castAt = numbered.castAt() > 0 ? numbered.castAt() : now;
-        ProxyVoteMessage message = new ProxyVoteMessage(player, numbered.site(), castAt, now, numbered.count());
-        pending.put(message.nonce(), new Pending(player, numbered, now));
+        ProxyVoteMessage message = new ProxyVoteMessage(player, numbered.site(), castAt, now, numbered.id(),
+                numbered.count());
+        Pending sent = new Pending(player, numbered, now);
+        pending.put(message.nonce(), sent);
         if (!sender.send(player, ProxyVoteMessage.CHANNEL, message.encode(secret))) {
             // Already counted, so it goes back into the queue with its numbers.
-            pending.remove(message.nonce());
-            requeue(new Pending(player, numbered, now));
+            synchronized (lock) {
+                if (pending.remove(message.nonce(), sent)) {
+                    requeue(sent);
+                }
+            }
         }
         return true;
+    }
+
+    private static long newId() {
+        long id;
+        do {
+            id = IDS.nextLong();
+        } while (id == 0L);
+        return id;
     }
 
     private void requeue(Pending pending) {
@@ -207,16 +250,15 @@ public final class ForwardingSink implements VoteSink {
     }
 
     private void remember(long nonce, Pending vote, long now) {
-        synchronized (requeued) {
-            requeued.put(nonce, vote);
-            Iterator<Map.Entry<Long, Pending>> oldest = requeued.entrySet().iterator();
-            while (oldest.hasNext()) {
-                Pending entry = oldest.next().getValue();
-                if (requeued.size() <= LATE_ACK_MEMORY && now - entry.sentAt() < LATE_ACK_MILLIS) {
-                    break;
-                }
-                oldest.remove();
+        requeued.remove(nonce);
+        requeued.put(nonce, vote);
+        Iterator<Map.Entry<Long, Pending>> oldest = requeued.entrySet().iterator();
+        while (oldest.hasNext()) {
+            Pending entry = oldest.next().getValue();
+            if (requeued.size() <= LATE_ACK_MEMORY && now - entry.sentAt() < LATE_ACK_MILLIS) {
+                break;
             }
+            oldest.remove();
         }
     }
 }

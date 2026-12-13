@@ -33,6 +33,7 @@ final class VotifierListener implements Listener {
         if (player == null || player.isBlank()) {
             return;
         }
-        service.accept(player.trim(), vote.getServiceName(), true, VoteInput.castAt(vote.getTimeStamp(), Instant.now()));
+        service.acceptVotifier(player.trim(), vote.getServiceName(),
+                VoteInput.sentCastAt(vote.getTimeStamp(), Instant.now()));
     }
 }

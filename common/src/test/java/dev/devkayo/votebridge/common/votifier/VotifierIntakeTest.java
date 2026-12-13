@@ -1,6 +1,10 @@
 package dev.devkayo.votebridge.common.votifier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.net.InetAddress;
@@ -46,6 +50,39 @@ class VotifierIntakeTest {
                     intake.status().toString());
             assertTrue(platform.notes().stream().noneMatch(note -> note.contains("token: \"")),
                     "the token itself must never be logged");
+        } finally {
+            intake.stop();
+        }
+    }
+
+    @Test
+    void aReloadWithTheSameSettingsKeepsTheListener(@TempDir Path folder) throws Exception {
+        TestPlatform platform = new TestPlatform();
+        VotifierIntake intake = new VotifierIntake(platform, folder);
+        int port = freePort();
+        VotifierSettings settings = new VotifierSettings(VotifierMode.SELF, "127.0.0.1", port, "token");
+        intake.start(settings, false, false, RecordingSink::new);
+        try {
+            VotifierServer first = intake.server();
+            assertNotNull(first);
+
+            intake.restart(settings, false, false, RecordingSink::new);
+            assertSame(first, intake.server());
+
+            intake.restart(settings.withToken("another"), false, false, RecordingSink::new);
+            VotifierServer second = intake.server();
+            assertNotSame(first, second);
+            assertNotNull(second);
+
+            intake.restart(new VotifierSettings(VotifierMode.SELF, "127.0.0.1", port, "another", false),
+                    false, false, RecordingSink::new);
+            assertNotSame(second, intake.server());
+            assertTrue(intake.status().stream().anyMatch(line -> line.contains("Votifier 1 switched off")),
+                    intake.status().toString());
+
+            intake.restart(VotifierSettings.defaults(), true, false, RecordingSink::new);
+            assertEquals(VotifierMode.NUVOTIFIER, intake.activeMode());
+            assertNull(intake.server());
         } finally {
             intake.stop();
         }

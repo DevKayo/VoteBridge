@@ -317,6 +317,115 @@ class VoteStoreTest {
     }
 
     @Test
+    void keepsTheIdOfAQueuedVoteAcrossARestart(@TempDir Path folder) throws IOException {
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        QueuedVote numbered = new QueuedVote("a.net", 1_700_000_000_000L, new NetworkCount(5, 2, 3, true, 77L), -9L);
+        QueuedVote unnumbered = new QueuedVote("b.net", 1_700_000_000_000L, null, 123L);
+        store.enqueue("Notch", numbered, 10);
+        store.enqueue("Notch", unnumbered, 10);
+        store.flush();
+
+        String written = Files.readString(folder.resolve("votes.yml"));
+        assertTrue(written.contains("a.net|1700000000000|5|2|77|3|1|-9"), written);
+        assertTrue(written.contains("b.net|1700000000000|123"), written);
+
+        VoteStore reopened = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        reopened.load();
+
+        assertEquals(List.of(numbered, unnumbered), reopened.drainQueuedVotes("Notch"));
+    }
+
+    @Test
+    void readsQueuedVotesOfOlderVersionsWithoutId(@TempDir Path folder) throws IOException {
+        Files.writeString(folder.resolve("votes.yml"), """
+                players:
+                  notch:
+                    queue:
+                    - "a.net|1700000000000|5|2|77|3|1"
+                    - "b.net|1700000000000"
+                    - "c.net"
+                """);
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        store.load();
+
+        assertEquals(List.of(new QueuedVote("a.net", 1_700_000_000_000L, new NetworkCount(5, 2, 3, true, 77L)),
+                new QueuedVote("b.net", 1_700_000_000_000L, null), QueuedVote.of("c.net")),
+                store.drainQueuedVotes("Notch"));
+    }
+
+    @Test
+    void remembersForwardedVoteIdsAcrossARestart(@TempDir Path folder) throws IOException {
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        assertTrue(store.markForwarded("Notch", 5L));
+        assertFalse(store.markForwarded("notch", 5L));
+        assertTrue(store.markForwarded("Notch", 6L));
+        store.forgetForwarded("Notch", 6L);
+        store.flush();
+
+        VoteStore reopened = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        reopened.load();
+
+        assertFalse(reopened.markForwarded("Notch", 5L));
+        assertTrue(reopened.markForwarded("Notch", 6L));
+        assertTrue(reopened.markForwarded("Jeb", 5L), "ids belong to one player");
+    }
+
+    @Test
+    void forgetsForwardedVoteIdsLongAfterThePlayersLastVote(@TempDir Path folder) throws IOException {
+        MovableClock clock = new MovableClock(Instant.parse("2026-05-05T12:00:00Z"));
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), clock);
+        for (long id = 1; id <= 70; id++) {
+            store.markForwarded("Notch", id);
+        }
+        assertTrue(store.markForwarded("Notch", 1L), "only the latest ids are kept");
+        assertFalse(store.markForwarded("Notch", 70L));
+
+        clock.set(Instant.parse("2026-07-06T12:00:00Z"));
+        store.flush();
+        VoteStore reopened = new VoteStore(folder.resolve("votes.yml"), clock);
+        reopened.load();
+
+        assertTrue(reopened.markForwarded("Notch", 70L));
+    }
+
+    @Test
+    void remembersVotifierDeliveriesAcrossARestart(@TempDir Path folder) throws IOException {
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        Instant castAt = Instant.now().minusSeconds(600);
+        assertTrue(store.firstVotifierDelivery("Notch", "List.com", castAt));
+        store.flush();
+
+        VoteStore reopened = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        reopened.load();
+
+        assertFalse(reopened.firstVotifierDelivery("notch", "list.com", castAt));
+        assertTrue(reopened.firstVotifierDelivery("Notch", "list.com", castAt.plusMillis(1)));
+    }
+
+    @Test
+    void aRetriedVotifierDeliveryStillMatchesThePolledVote(@TempDir Path folder) {
+        MovableClock clock = new MovableClock(Instant.parse("2026-05-05T12:00:00Z"));
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), clock);
+        Instant castAt = Instant.parse("2026-05-05T10:30:00Z");
+
+        assertTrue(store.firstSiteDelivery("Notch", true, castAt));
+
+        assertFalse(store.firstSiteDelivery("Notch", false, castAt));
+    }
+
+    @Test
+    void savesUrgentChangesOnly(@TempDir Path folder) throws IOException {
+        VoteStore store = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
+        store.flushUrgent();
+        assertFalse(Files.exists(folder.resolve("votes.yml")));
+
+        store.enqueue("Notch", "a.net", 10);
+        store.flushUrgent();
+
+        assertTrue(Files.readString(folder.resolve("votes.yml")).contains("a.net"));
+    }
+
+    @Test
     void removesOneExactQueuedVote(@TempDir Path folder) {
         VoteStore store = new VoteStore(folder.resolve("votes.yml"), Clock.systemUTC());
         QueuedVote first = new QueuedVote("a.net", 1L, new NetworkCount(1, 1, 1));

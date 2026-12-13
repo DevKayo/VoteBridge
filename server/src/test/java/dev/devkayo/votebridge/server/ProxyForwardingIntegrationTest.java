@@ -262,6 +262,47 @@ class ProxyForwardingIntegrationTest {
     }
 
     @Test
+    void aResendAfterALostAckIsNotPaidTwice(@TempDir Path folder) throws Exception {
+        Proxy proxy = proxy(folder, SECRET);
+        Backend backend = backend(folder, SECRET, "Notch");
+
+        proxy.sink().accept("Notch", SITE, true, Instant.now());
+        deliverLatest(proxy, backend, false);
+        proxy.clock().now += ForwardingSink.ACK_TIMEOUT_MILLIS;
+        proxy.sink().sweep();
+        assertEquals(1, proxy.store().queueSize("Notch"));
+
+        // The backend restarts in between, so only what it saved can recognise the vote.
+        backend.service().store().flush();
+        Backend restarted = backend(folder, SECRET, "Notch");
+        proxy.sink().claim("Notch");
+        deliverLatest(proxy, restarted, true);
+        proxy.clock().now += ForwardingSink.ACK_TIMEOUT_MILLIS;
+        proxy.sink().sweep();
+
+        assertEquals(List.of("backend-double Notch"), backend.platform().commands);
+        assertTrue(restarted.platform().commands.isEmpty(), restarted.platform().commands.toString());
+        assertEquals(0, proxy.store().queueSize("Notch"));
+        assertEquals(1, restarted.service().votes("Notch").total());
+        assertEquals(1, proxy.store().votes("Notch").total());
+    }
+
+    @Test
+    void everySendOfAVoteCarriesTheSameNonce(@TempDir Path folder) throws Exception {
+        Proxy proxy = proxy(folder, SECRET);
+
+        proxy.sink().accept("Notch", SITE, true, Instant.now());
+        proxy.clock().now += ForwardingSink.ACK_TIMEOUT_MILLIS;
+        proxy.sink().sweep();
+        proxy.sink().claim("Notch");
+
+        assertEquals(2, proxy.wire().payloads.size());
+        long now = proxy.clock().now;
+        assertEquals(ProxyVoteMessage.decode(proxy.wire().payloads.get(0), SECRET, now).nonce(),
+                ProxyVoteMessage.decode(proxy.wire().payloads.get(1), SECRET, now).nonce());
+    }
+
+    @Test
     void pendingVotesSurviveShutdown(@TempDir Path folder) throws Exception {
         Proxy proxy = proxy(folder, SECRET);
 
@@ -278,6 +319,18 @@ class ProxyForwardingIntegrationTest {
         }
         for (byte[] reply : backend.replies()) {
             proxy.sink().acknowledge(reply);
+        }
+        backend.replies().clear();
+    }
+
+    private static void deliverLatest(Proxy proxy, Backend backend, boolean ackArrives) {
+        int last = proxy.wire().payloads.size() - 1;
+        backend.listener().onPluginMessageReceived(
+                proxy.wire().channels.get(last), null, proxy.wire().payloads.get(last));
+        if (ackArrives) {
+            for (byte[] reply : backend.replies()) {
+                proxy.sink().acknowledge(reply);
+            }
         }
         backend.replies().clear();
     }

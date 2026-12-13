@@ -14,10 +14,13 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import dev.devkayo.votebridge.common.config.MilestonePeriod;
 import dev.devkayo.votebridge.common.config.Section;
@@ -41,6 +44,21 @@ public final class VoteStore {
     /** Service names come from vote sites, so a player cannot collect an unbounded number. */
     private static final int MAX_SITES = 16;
 
+    /**
+     * How long a backend remembers the ids of a player's forwarded votes after
+     * the last one. A proxy resends a vote whose ack got lost on the player's
+     * next join, which can be weeks later.
+     */
+    private static final Duration FORWARDED_HISTORY = Duration.ofDays(60);
+
+    /**
+     * A resend comes on the player's next join, before any newer vote, so only
+     * the votes of the rest of that visit lie in between.
+     */
+    private static final int MAX_FORWARDED = 64;
+
+    private static final String VOTIFIER_PREFIX = "votifier|";
+
     /** Allowed clock drift between site and server. */
     private static final Duration CLOCK_SLACK = Duration.ofMinutes(2);
 
@@ -52,6 +70,8 @@ public final class VoteStore {
     private final Map<String, Player> players = new HashMap<>();
     private final Map<String, Long> handledVotes = new HashMap<>();
     private final AtomicBoolean dirty = new AtomicBoolean();
+    /** Set for changes a crash must not lose: votes, the queue, the marks against double rewards. */
+    private final AtomicBoolean urgent = new AtomicBoolean();
     private final Object writeLock = new Object();
     /** Set when the file could neither be read nor moved aside, so it must not be overwritten. */
     private volatile boolean frozen;
@@ -114,6 +134,8 @@ public final class VoteStore {
                 player.queue.addAll(entry.strings("queue"));
                 readStamps(entry.strings("votifier-at"), player.votifierAt);
                 readStamps(entry.strings("polled-at"), player.polledAt);
+                readForwarded(entry.string("forwarded", ""), player.forwarded);
+                player.forwardedAt = entry.longValue("forwarded-at", 0L);
                 player.lastVote = entry.longValue("last-vote", 0L);
                 player.streak = entry.integer("streak", 0);
                 player.streakDay = entry.longValue("streak-day", 0L);
@@ -132,6 +154,13 @@ public final class VoteStore {
             }
         }
         prune();
+    }
+
+    /** Writes the file soon after a change that must survive a crash; cheap when there is none. */
+    public void flushUrgent() throws IOException {
+        if (urgent.getAndSet(false)) {
+            flush();
+        }
     }
 
     /** Writes the file if something changed since the last write. */
@@ -179,6 +208,12 @@ public final class VoteStore {
             List<String> polled = new ArrayList<>();
             player.polledAt.forEach(stamp -> polled.add(Long.toString(stamp)));
             entry.put("polled-at", polled);
+            if (!player.forwarded.isEmpty()) {
+                StringBuilder ids = new StringBuilder();
+                player.forwarded.forEach(id -> ids.append(ids.isEmpty() ? "" : " ").append(id));
+                entry.put("forwarded", ids.toString());
+                entry.put("forwarded-at", player.forwardedAt);
+            }
             if (player.lastVote > 0) {
                 entry.put("last-vote", player.lastVote);
             }
@@ -205,7 +240,7 @@ public final class VoteStore {
         player.month++;
         boolean grew = extendStreak(player);
         int after = period == MilestonePeriod.TOTAL ? player.total : player.month;
-        dirty.set(true);
+        changed();
         return new VoteCounts(before, after, player.total, player.month, player.streak, grew);
     }
 
@@ -252,7 +287,7 @@ public final class VoteStore {
             player.siteVotes.entrySet().stream().min(Map.Entry.comparingByValue())
                     .ifPresent(oldest -> player.siteVotes.remove(oldest.getKey()));
         }
-        dirty.set(true);
+        changed();
     }
 
     public synchronized LastVotes lastVotes(String name) {
@@ -294,7 +329,7 @@ public final class VoteStore {
             return false;
         }
         player.queue.add(vote.encode());
-        dirty.set(true);
+        changed();
         return true;
     }
 
@@ -307,7 +342,7 @@ public final class VoteStore {
         for (int index = 0; index < player.queue.size(); index++) {
             if (QueuedVote.decode(player.queue.get(index)).site().equals(site)) {
                 player.queue.remove(index);
-                dirty.set(true);
+                changed();
                 return;
             }
         }
@@ -317,7 +352,7 @@ public final class VoteStore {
     public synchronized void removeQueued(String name, QueuedVote vote) {
         Player player = players.get(key(name));
         if (player != null && player.queue.remove(vote.encode())) {
-            dirty.set(true);
+            changed();
         }
     }
 
@@ -333,7 +368,7 @@ public final class VoteStore {
         }
         List<QueuedVote> taken = player.queue.stream().map(QueuedVote::decode).toList();
         player.queue.clear();
-        dirty.set(true);
+        changed();
         return taken;
     }
 
@@ -345,7 +380,7 @@ public final class VoteStore {
     /** Counts one vote towards the party and returns how many are still missing. */
     public synchronized int addPartyVote(int needed) {
         partyVotes++;
-        dirty.set(true);
+        changed();
         if (partyVotes >= needed) {
             partyVotes = 0;
             return 0;
@@ -384,7 +419,7 @@ public final class VoteStore {
         }
         int after = period == MilestonePeriod.TOTAL ? player.total : player.month;
         networkVotes = Math.max(networkVotes, count.sequence());
-        dirty.set(true);
+        changed();
         // The local count may lag behind votes other backends paid out, so only this one vote
         // counts as crossed; otherwise their milestones would pay a second time here.
         return new VoteCounts(after - 1, after, player.total, player.month, player.streak, count.streakGrew());
@@ -397,7 +432,7 @@ public final class VoteStore {
         if (total > player.total || month > player.month) {
             player.total = Math.max(player.total, total);
             player.month = Math.max(player.month, month);
-            dirty.set(true);
+            changed();
         }
     }
 
@@ -459,8 +494,56 @@ public final class VoteStore {
 
     /** Records that a Votifier vote from the configured site was rewarded just now. */
     public synchronized void markVotifierVote(String name) {
-        player(name).votifierAt.add(clock.millis());
-        dirty.set(true);
+        markVotifierVote(name, clock.instant());
+    }
+
+    /**
+     * Records that a Votifier vote from the configured site, cast at {@code castAt},
+     * was rewarded. The cast time and not the arrival counts, so a delivery the
+     * site retried an hour later still matches the polled vote.
+     */
+    public synchronized void markVotifierVote(String name, Instant castAt) {
+        player(name).votifierAt.add(Math.min(castAt.toEpochMilli(), clock.millis()));
+        changed();
+    }
+
+    /**
+     * True the first time a Votifier vote with this cast time arrives for the
+     * player from that site. A site that retries a delivery it thinks failed
+     * sends the same cast time again. Only for times the site sent: a vote
+     * without one gets the arrival time, which never repeats.
+     */
+    public synchronized boolean firstVotifierDelivery(String name, String site, Instant castAt) {
+        return markHandled(VOTIFIER_PREFIX + key(name) + '|' + site.toLowerCase(Locale.ROOT) + '|'
+                + castAt.toEpochMilli());
+    }
+
+    /**
+     * True the first time a backend sees the vote with this id from a proxy, and
+     * remembers it, also across restarts. A repeat is a resend after a lost ack.
+     */
+    public synchronized boolean markForwarded(String name, long id) {
+        Player player = player(name);
+        if (player.forwarded.contains(id)) {
+            return false;
+        }
+        player.forwarded.add(id);
+        player.forwardedAt = clock.millis();
+        while (player.forwarded.size() > MAX_FORWARDED) {
+            Iterator<Long> oldest = player.forwarded.iterator();
+            oldest.next();
+            oldest.remove();
+        }
+        changed();
+        return true;
+    }
+
+    /** Undoes {@link #markForwarded} for a vote that could not be handled, so its resend counts. */
+    public synchronized void forgetForwarded(String name, long id) {
+        Player player = players.get(key(name));
+        if (player != null && player.forwarded.remove(id)) {
+            changed();
+        }
     }
 
     /**
@@ -489,7 +572,7 @@ public final class VoteStore {
             if (polledHandled(name, castAt)) {
                 return false;
             }
-            markVotifierVote(name);
+            markVotifierVote(name, castAt);
             return true;
         }
         if (votifierHandled(name, castAt, SAME_VOTE)) {
@@ -501,7 +584,7 @@ public final class VoteStore {
 
     public synchronized void markPolledVote(String name, Instant castAt) {
         player(name).polledAt.add(castAt.toEpochMilli());
-        dirty.set(true);
+        changed();
     }
 
     /**
@@ -524,13 +607,13 @@ public final class VoteStore {
             return false;
         }
         handledVotes.put(voteId, clock.millis());
-        dirty.set(true);
+        changed();
         return true;
     }
 
     public synchronized void forgetHandled(String voteId) {
         if (handledVotes.remove(voteId) != null) {
-            dirty.set(true);
+            changed();
         }
     }
 
@@ -555,12 +638,21 @@ public final class VoteStore {
     private void prune() {
         long cutoff = clock.millis() - HISTORY.toMillis();
         long siteCutoff = clock.millis() - SITE_HISTORY.toMillis();
+        long forwardedCutoff = clock.millis() - FORWARDED_HISTORY.toMillis();
         handledVotes.values().removeIf(stamp -> stamp < cutoff);
         players.values().forEach(player -> {
             player.votifierAt.removeIf(stamp -> stamp < cutoff);
             player.polledAt.removeIf(stamp -> stamp < cutoff);
             player.siteVotes.values().removeIf(stamp -> stamp < siteCutoff);
+            if (player.forwardedAt < forwardedCutoff) {
+                player.forwarded.clear();
+            }
         });
+    }
+
+    private void changed() {
+        dirty.set(true);
+        urgent.set(true);
     }
 
     private String currentMonth() {
@@ -587,6 +679,20 @@ public final class VoteStore {
         /** UTC day (days since 1970) of the last vote that counted for the streak. */
         long streakDay;
         final Map<String, Long> siteVotes = new LinkedHashMap<>();
+        /** Ids of the votes a proxy forwarded, oldest first. */
+        final Set<Long> forwarded = new LinkedHashSet<>();
+        /** When the last of them arrived. */
+        long forwardedAt;
+    }
+
+    private static void readForwarded(String raw, Set<Long> into) {
+        for (String id : raw.trim().split(" +")) {
+            try {
+                into.add(Long.parseLong(id));
+            } catch (NumberFormatException ignored) {
+                // skip corrupted entries
+            }
+        }
     }
 
     private static void readStamps(List<String> raw, List<Long> into) {

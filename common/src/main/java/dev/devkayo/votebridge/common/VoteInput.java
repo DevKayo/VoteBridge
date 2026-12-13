@@ -29,8 +29,17 @@ public final class VoteInput {
      * implausibly far from {@code now} gives {@code now}.
      */
     public static Instant castAt(String raw, Instant now) {
+        Instant sent = sentCastAt(raw, now);
+        return sent == null ? now : sent;
+    }
+
+    /**
+     * The cast time the vote site sent, or null where {@link #castAt} falls back
+     * to {@code now}. Only a time the site sent can recognise a repeated delivery.
+     */
+    public static Instant sentCastAt(String raw, Instant now) {
         if (raw == null || raw.isBlank()) {
-            return now;
+            return null;
         }
         String value = raw.trim();
         Instant parsed;
@@ -42,10 +51,10 @@ public final class VoteInput {
                 parsed = Instant.parse(value);
             }
         } catch (NumberFormatException | DateTimeParseException broken) {
-            return now;
+            return null;
         }
         if (parsed.isBefore(now.minus(CAST_PAST)) || parsed.isAfter(now.plus(CAST_FUTURE))) {
-            return now;
+            return null;
         }
         return parsed;
     }
