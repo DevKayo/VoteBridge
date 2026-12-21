@@ -191,8 +191,9 @@ public final class ProxyRuntime {
         return votifier.statusFields();
     }
 
+    /** With an unreadable config its votes are queued: NuVotifier has already confirmed them to the site. */
     public boolean nuVotifierActive() {
-        return votifier.activeMode() == VotifierMode.NUVOTIFIER;
+        return votifier.activeMode() == VotifierMode.NUVOTIFIER || nuVotifierUsable && config.isFallback();
     }
 
     public int queued(String player) {
@@ -243,6 +244,11 @@ public final class ProxyRuntime {
         status(lines, "Votes arrive on", bound ? "&#ABFF64" + listening : "&#FF0072not listening &7(see /vb votifier)");
         status(lines, "Rewards", ownsVoteCommand() ? "handed out by this proxy" : "handed out by the backend servers");
         status(lines, "Proxy secret", config.proxySecret().isEmpty() ? "&#FF0072missing" : "&#ABFF64set");
+        String waiting = store.queuedTotal() + " for the player's next join";
+        if (sink instanceof ForwardingSink forwarding) {
+            waiting += ", " + forwarding.unconfirmed() + " sent and not confirmed yet";
+        }
+        status(lines, "Votes waiting", waiting);
         status(lines, "Vote links", voteLinks().isEmpty() ? "&#FF0072none yet" : String.valueOf(voteLinks().size()));
         status(lines, "MinecraftVote.net", config.site().usable() ? "&#ABFF64connected" : "&7not connected (optional)");
         return lines;

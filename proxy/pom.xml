@@ -7,7 +7,7 @@
   <parent>
     <groupId>dev.devkayo</groupId>
     <artifactId>votebridge-parent</artifactId>
-    <version>1.3.1</version>
+    <version>1.3.2</version>
   </parent>
 
   <artifactId>votebridge-proxy</artifactId>
@@ -87,6 +87,8 @@
           <execution>
             <id>default-compile</id>
             <configuration>
+              <!-- Velocity's annotation processor writes velocity-plugin.json; JDK 23+ skips processors by default. -->
+              <proc>full</proc>
               <compileSourceRoots>
                 <compileSourceRoot>${project.basedir}/src/main/java</compileSourceRoot>
                 <compileSourceRoot>${project.build.directory}/generated-sources/templates</compileSourceRoot>

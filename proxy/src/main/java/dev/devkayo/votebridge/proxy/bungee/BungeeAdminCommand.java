@@ -1,6 +1,5 @@
 package dev.devkayo.votebridge.proxy.bungee;
 
-import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -86,7 +85,7 @@ final class BungeeAdminCommand extends Command {
             return;
         }
         String site = args.length > 2 ? args[2] : TEST_SITE;
-        runtime.sink().accept(args[1], site, false, Instant.now());
+        runtime.sink().acceptTest(args[1], site);
         send(sender, "test-sent", Map.of("player", args[1], "site", site));
     }
 

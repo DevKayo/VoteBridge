@@ -30,7 +30,7 @@ class ConfigFileEditsTest {
 
     @Test
     void setsABooleanAndKeepsTheRestOfTheFile() {
-        String edited = ConfigFile.setBoolean(SOURCE, "broadcasts", "enabled", false);
+        String edited = ConfigFile.setBoolean(SOURCE, "broadcasts", "enabled", false, "");
 
         assertTrue(edited.contains("  enabled: false"));
         assertTrue(edited.contains("cooldown-seconds: 300"));
@@ -52,15 +52,44 @@ class ConfigFileEditsTest {
         String edited = ConfigFile.setDefaultRewardCommands(SOURCE,
                 List.of("give {player} emerald 3", "tell {player} thanks"));
 
-        assertTrue(edited.contains("    commands: [\"give {player} emerald 3\", \"tell {player} thanks\"]"));
+        assertTrue(edited.contains("    commands: ['give {player} emerald 3', 'tell {player} thanks']"));
         assertTrue(edited.contains("      commands: [\"give {player} diamond 2\"]"));
         assertFalse(edited.contains("diamond 1"));
     }
 
     @Test
+    void aMissingBlockIsAddedAndAnUnknownLayoutIsReported() {
+        String edited = ConfigFile.setBoolean("debug: false", "broadcasts", "enabled", false,
+                "\nbroadcasts:\n  enabled: false\n");
+        assertFalse(parse(edited).broadcasts().enabled());
+
+        assertThrows(IllegalArgumentException.class, () -> ConfigFile.setBoolean(
+                "broadcasts: { enabled: true }\n", "broadcasts", "enabled", false, "\nbroadcasts:\n  enabled: false\n"));
+        assertThrows(IllegalArgumentException.class, () -> ConfigFile.setDefaultRewardCommands(
+                "rewards:\n    default:\n        commands: [a]\n", List.of("b")));
+    }
+
+    @Test
+    void aCommandWithQuotesSurvivesTheEdit() {
+        String tellraw = "tellraw {player} {\"text\":\"it's \\\\ you\"}";
+        String edited = ConfigFile.setDefaultRewardCommands(SOURCE, List.of(tellraw));
+        assertEquals(List.of(tellraw), parse(edited).defaultReward().commands());
+
+        String more = ConfigFile.editDefaultRewardCommands(edited, commands -> {
+            commands.add("say hi");
+            return commands;
+        });
+        assertEquals(List.of(tellraw, "say hi"), parse(more).defaultReward().commands());
+    }
+
+    private static PluginConfig parse(String yaml) {
+        return ConfigLoader.parse(Yaml.read(new java.io.StringReader(yaml)));
+    }
+
+    @Test
     void refusesValuesThatCouldBreakTheYaml() {
         assertThrows(IllegalArgumentException.class,
-                () -> ConfigFile.setDefaultRewardCommands(SOURCE, List.of("say \"hi\"")));
+                () -> ConfigFile.setDefaultRewardCommands(SOURCE, List.of("say a\nb")));
         assertThrows(IllegalArgumentException.class,
                 () -> ConfigFile.addListEntry(SOURCE, "vote-links", "a\nb"));
     }

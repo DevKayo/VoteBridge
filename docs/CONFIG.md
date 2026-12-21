@@ -243,7 +243,7 @@ server without a proxy can ignore it.
 
 Every forwarded vote has an id that stays the same when the proxy sends it
 again, also after a proxy restart. A vote the proxy gets no confirmation for
-within 15 seconds is sent again on the player's next join. Each backend
+within 90 seconds is sent again on the player's next join. Each backend
 remembers the ids it handled in `votes.yml` (the last 64 per player, until 60
 days after the player's last vote there), so the same backend does not pay a
 vote twice when its confirmation got lost. When the voter already left, the
@@ -294,6 +294,7 @@ Every text the plugin sends. Missing keys fall back to the default.
 | `queued` | `{player}` `{site}` | Proxy jar with `execute: SERVER`, when the voter is on no backend |
 | `claimed` | `{count}` | Queued rewards handed out, on join or with `/vote claim`. Not used by the proxy with `execute: SERVER`. |
 | `nothing-queued` | | `/vote claim` with nothing waiting |
+| `claim-later` | | `/vote claim` while `config.yml` cannot be read; the rewards stay queued. Server jar only. |
 | `party-started` | `{player}` `{site}` | Broadcast when the vote party triggers |
 | `no-permission` | | Missing permission |
 | `players-only` | | `/vote claim` run from the console |
@@ -486,7 +487,9 @@ and the player sees `messages.claimed`. They are stored under the player's
 `queue` in `plugins/VoteBridge/votes.yml`.
 
 `votes.yml` is written within a second after a vote, a queue change or a mark
-against double rewards, and every 30 seconds otherwise.
+against double rewards, and every 30 seconds otherwise. The first save of a day
+copies the file as it was to `backups/`, and the last seven copies are kept. To
+go back to one, stop the server and copy it over `votes.yml`.
 
 A queued vote counts when its reward is handed out: totals, milestones and the
 vote party advance on join, not before. `%votebridge_queued%` shows what is
@@ -579,8 +582,8 @@ reminder:
 
 | Key | Default | Description |
 |---|---|---|
-| `enabled` | `false` (shipped: `true`) | Reminders on or off. A `config.yml` from before 1.2.0 has no `reminder` section, so its players get no reminders until you add one. |
-| `on-join` | `true` | Remind a few seconds after joining |
+| `enabled` | `false` (shipped: `true`) | Reminders on or off. A `config.yml` from before 1.2.0 has no `reminder` section, so its players get no reminders until you add one or switch them on in `/vb`. |
+| `on-join` | `true` | Remind a few seconds after joining. With `false` the first reminder comes after `interval-minutes`. |
 | `interval-minutes` | `60` | Remind again after this many minutes online. `0` reminds on join only. |
 | `after-hours` | `24` | Only players whose last vote is at least this many hours ago, or who never voted, are reminded |
 | `message` | see above | The lines sent |
@@ -751,9 +754,11 @@ anyone with `votebridge.admin`. It edits these keys of `config.yml` for you:
 `rewards.default.commands`, `vote-links`, `site.key`, `broadcasts.enabled` and
 `reminder.enabled`. It writes the lines in place, so comments stay, and then
 reloads. Text you type in the chat (a command, a link, a key) is only taken
-from the player who clicked the button, and `cancel` stops it. Commands that
-contain quotes or backslashes are refused, because they cannot be written
-safely. All other keys stay in the file; see below.
+from the player who clicked the button, `cancel` stops it, and it ends by itself
+after two minutes (15 for the key). A site with its own entry under
+`rewards.sites` keeps that reward; the window names those sites. If a section is
+written in a way the window cannot change, it says so and the console names it.
+All other keys stay in the file; see below.
 
 ## menu.yml
 
@@ -868,7 +873,7 @@ order they are listed (`{number}`).
 |---|---|---|
 | `site` | required | The service name the vote site sends with its votes. The cooldown only counts votes with this name. The console shows it on every vote: `Vote for Steve from minecraftvote.net`. |
 | `link` | from `vote-links` | The vote page. Without it, the entry of `vote-links` whose address is `site` or a subdomain of it is used, so the link that `site.key` fills in for MinecraftVote.net works without setting it twice. Set it for sites whose service name differs from their address. |
-| `cooldown-hours` | `site-defaults.cooldown-hours` (24) | How long after a vote on this site the button shows a cooldown, 1 to 720 |
+| `cooldown-hours` | `site-defaults.cooldown-hours` (24) | How long after a vote on this site the button shows a cooldown, 1 to 720. For `minecraftvote.net`, 24 means until 00:00 UTC, when the site lets everyone vote again |
 | `lore-ready` | `site-defaults.lore-ready` | Added below `lore` while the player can vote on this site |
 | `lore-waiting` | `site-defaults.lore-waiting` | Added below `lore` during the cooldown, or while the link is missing |
 | `message` | `site-defaults.message` | Sent on click |

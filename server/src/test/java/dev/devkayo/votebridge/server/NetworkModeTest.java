@@ -13,6 +13,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -208,6 +210,69 @@ class NetworkModeTest {
 
         assertEquals(1, proxy.store().votes("Notch").total(), "counted once, not again on the resend");
         assertEquals(List.of("reward Notch 1 1"), lobby.platform().commands);
+    }
+
+    @Test
+    void aResendAfterTheJoinSyncIsNotCountedTwice(@TempDir Path folder) throws IOException {
+        Proxy proxy = proxy(folder);
+        Backend deaf = backend(folder.resolve("deaf"), BACKEND_CONFIG.replace(SECRET, "another-secret"));
+        Backend survival = backend(folder.resolve("survival"));
+        proxy.move("Notch", survival);
+        proxy.vote("Notch");
+        proxy.move("Notch", deaf);
+        proxy.sink().accept("Notch", SITE, true, Instant.now());
+        proxy.sink().returnPending();
+
+        proxy.move("Notch", survival);
+        proxy.sink().sync("Notch", 10);
+        proxy.sink().claim("Notch");
+        proxy.confirm();
+
+        assertEquals(2, proxy.store().votes("Notch").total());
+        assertEquals(List.of("reward Notch 1 1", "reward Notch 2 2", "milestone Notch 2"),
+                survival.platform().commands);
+    }
+
+    @Test
+    void aVoteResentInTheNextMonthDoesNotBringTheOldMonthAlong(@TempDir Path folder) throws IOException {
+        Instant[] now = {Instant.parse("2026-11-30T23:00:00Z")};
+        Clock clock = new Clock() {
+            @Override
+            public ZoneId getZone() {
+                return ZoneOffset.UTC;
+            }
+
+            @Override
+            public Clock withZone(ZoneId zone) {
+                return this;
+            }
+
+            @Override
+            public Instant instant() {
+                return now[0];
+            }
+        };
+        VoteStore store = new VoteStore(folder.resolve("proxy.yml"), clock);
+        Network network = new Network();
+        PluginConfig config = parse(PROXY_CONFIG);
+        Proxy proxy = new Proxy(store, new ForwardingSink(new TestPlatform(), store, () -> config, network), network);
+        Backend deaf = backend(folder.resolve("deaf"), BACKEND_CONFIG.replace(SECRET, "another-secret"));
+        Backend survival = backend(folder.resolve("survival"));
+        for (int vote = 0; vote < 24; vote++) {
+            store.countNetworkVote("Notch");
+        }
+        proxy.move("Notch", deaf);
+        proxy.sink().accept("Notch", SITE, true, now[0]);
+        proxy.sink().returnPending();
+
+        now[0] = Instant.parse("2026-12-01T08:00:00Z");
+        proxy.move("Notch", survival);
+        proxy.sink().sync("Notch", 10);
+        proxy.sink().claim("Notch");
+        proxy.confirm();
+
+        assertEquals(List.of("reward Notch 25 1"), survival.platform().commands);
+        assertEquals(1, store.votes("Notch").month());
     }
 
     @Test

@@ -66,9 +66,13 @@ final class VoteCommand implements CommandExecutor, TabCompleter {
 
     static void claim(VoteService service, Player player) {
         int count = service.claim(player.getName());
-        Chat.send(player, count > 0
-                ? service.message("claimed", Map.of("count", String.valueOf(count)))
-                : service.message("nothing-queued"));
+        if (count > 0) {
+            Chat.send(player, service.message("claimed", Map.of("count", String.valueOf(count))));
+        } else {
+            // Rewards stay queued while config.yml cannot be read.
+            boolean waiting = service.store().queueSize(player.getName()) > 0;
+            Chat.send(player, service.message(waiting ? "claim-later" : "nothing-queued"));
+        }
     }
 
     @Override

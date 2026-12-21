@@ -47,7 +47,12 @@ final class VoteReminder implements Listener {
     public void onJoin(PlayerJoinEvent event) {
         Reminder reminder = service.config().reminder();
         Player player = event.getPlayer();
-        if (reminder.enabled() && reminder.onJoin()) {
+        if (!reminder.enabled()) {
+            return;
+        }
+        // The interval starts now, so the next round does not remind the player at once.
+        remindedAt.put(player.getName().toLowerCase(Locale.ROOT), System.currentTimeMillis());
+        if (reminder.onJoin()) {
             scheduling.forPlayer(player, () -> remind(player, System.currentTimeMillis()), JOIN_DELAY_TICKS);
         }
     }
@@ -75,7 +80,7 @@ final class VoteReminder implements Listener {
     private void remind(Player player, long now) {
         Reminder reminder = service.config().reminder();
         List<String> links = service.voteLinks();
-        if (!reminder.enabled() || !player.hasPermission(USE) || !due(player, reminder)) {
+        if (!reminder.enabled() || links.isEmpty() || !player.hasPermission(USE) || !due(player, reminder)) {
             return;
         }
         remindedAt.put(player.getName().toLowerCase(Locale.ROOT), now);

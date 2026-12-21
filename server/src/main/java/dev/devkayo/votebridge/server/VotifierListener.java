@@ -25,7 +25,9 @@ final class VotifierListener implements Listener {
 
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
     public void onVote(VotifierEvent event) {
-        if (!plugin.nuVotifierActive()) {
+        // With an unreadable config.yml the mode is unknown, and NuVotifier has already confirmed the
+        // vote to the site, so it is queued instead of dropped.
+        if (!plugin.nuVotifierActive() && !service.config().isFallback()) {
             return;
         }
         Vote vote = event.getVote();

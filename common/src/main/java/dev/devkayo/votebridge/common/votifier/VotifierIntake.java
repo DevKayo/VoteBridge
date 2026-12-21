@@ -77,7 +77,7 @@ public final class VotifierIntake {
         switch (active) {
             case OFF -> summary = "off, so only the site API delivers votes.";
             case NUVOTIFIER -> nuVotifier(nuVotifierUsable);
-            default -> listen(settings, debug, sink, settings.v1() ? loadKeys() : null);
+            default -> listen(settings, nuVotifierUsable, debug, sink, settings.v1() ? loadKeys() : null);
         }
     }
 
@@ -98,7 +98,7 @@ public final class VotifierIntake {
             stop();
             configured = settings.mode();
             active = next;
-            listen(settings, debug, sink, fresh);
+            listen(settings, nuVotifierUsable, debug, sink, fresh);
             return;
         }
         stop();
@@ -159,7 +159,8 @@ public final class VotifierIntake {
                 + " in listener, then run /vb reload.");
     }
 
-    private void listen(VotifierSettings settings, boolean debug, Supplier<VoteSink> sink, VotifierKeys loaded) {
+    private void listen(VotifierSettings settings, boolean nuVotifierUsable, boolean debug,
+            Supplier<VoteSink> sink, VotifierKeys loaded) {
         keys = loaded;
         v1 = settings.v1();
         VotifierSettings withToken = settings.withToken(token(settings));
@@ -169,7 +170,7 @@ public final class VotifierIntake {
         try {
             listener.start();
         } catch (IOException failure) {
-            bindFailed(settings, failure);
+            bindFailed(settings, nuVotifierUsable, failure);
             return;
         }
         server = listener;
@@ -180,16 +181,17 @@ public final class VotifierIntake {
                 : ", Votifier 1 switched off (votifier.v1).");
     }
 
-    private void bindFailed(VotifierSettings settings, IOException failure) {
+    private void bindFailed(VotifierSettings settings, boolean nuVotifierUsable, IOException failure) {
         String where = "port " + settings.port() + " on " + settings.host();
         String cause = cause(settings, failure);
         listening = "no, " + where + " could not be bound: " + cause;
         summary = "not listening, " + where + " could not be bound. See the warning above.";
         platform.warn("Votifier could not bind " + where + ": " + cause + " Votes from vote sites"
                 + " will not arrive over Votifier, but the plugin keeps working: the site API still"
-                + " recovers votes, and rewards, /vote and the offline queue are unaffected. Three"
-                + " ways out: remove the other vote plugin, or set votifier.mode to NUVOTIFIER to"
-                + " take its votes instead, or set votifier.port to a free port and change the port"
+                + " recovers votes, and rewards, /vote and the offline queue are unaffected. Ways"
+                + " out: remove the other vote plugin, "
+                + (nuVotifierUsable ? "or set votifier.mode to NUVOTIFIER to take its votes instead, " : "")
+                + "or set votifier.port to a free port and change the port"
                 + " in the server settings of your vote site too. Then run /vb reload, no"
                 + " restart needed.");
     }

@@ -118,12 +118,13 @@ rewards:
     #     commands: ["give {player} iron_ingot 8"]
     #   - weight: 1
     #     commands: ["give {player} gold_ingot 8"]
-  sites:
-    "minecraftvote.net":
-      commands: ["give {player} diamond 2"]
-      message: "{prefix}You got &#FCD05C2 Diamonds &7for voting on &#ABFF64MinecraftVote.net&7. Thank you!"
-      broadcast: "&#FEE300&lVOTE &7▷ &#FEE300{player} &7voted and received a gift! &8(&7/vote&8)"
-      sound: "ENTITY_PLAYER_LEVELUP"
+  # Remove the # to give one site its own reward. /vb does not change it.
+  # sites:
+  #   "minecraftvote.net":
+  #     commands: ["give {player} diamond 2"]
+  #     message: "{prefix}You got &#FCD05C2 Diamonds &7for voting on &#ABFF64MinecraftVote.net&7. Thank you!"
+  #     broadcast: "&#FEE300&lVOTE &7▷ &#FEE300{player} &7voted and received a gift! &8(&7/vote&8)"
+  #     sound: "ENTITY_PLAYER_LEVELUP"
 
 # Extra rewards for players with a permission, on top of the normal reward.
 # Same keys as a reward. Give the permission with your permission plugin,
@@ -237,6 +238,8 @@ messages:
   claimed: "{prefix}&#ABFF64{count} &7waiting reward(s) handed out. Enjoy!"
   # No placeholders.
   nothing-queued: "{prefix}There is nothing waiting for you right now."
+  # /vote claim while config.yml cannot be read. No placeholders.
+  claim-later: "{prefix}Your rewards are safe, but cannot be handed out right now. Try again later."
   # Broadcast when the vote party starts. {player} {site}
   party-started: "{prefix}&#FCD05C&lVOTE PARTY! &7Thanks for voting, everybody."
   # No placeholders.

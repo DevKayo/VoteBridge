@@ -47,6 +47,7 @@ public record Messages(String prefix, Map<String, String> texts) {
         texts.put("thanks", "{prefix}Thanks for voting, &f{player}&7!");
         texts.put("queued", "{prefix}Your vote was saved. You get the reward when you join.");
         texts.put("claimed", "{prefix}Rewards handed out: &#ABFF64{count}");
+        texts.put("claim-later", "{prefix}Your rewards are safe, but cannot be handed out right now. Try again later.");
         texts.put("nothing-queued", "{prefix}Nothing waiting for you.");
         texts.put("party-started", "{prefix}&#FCD05C&lVOTE PARTY! &7Thanks for voting, everybody.");
         texts.put("no-permission", "{prefix}&#FF0072You may not do that.");

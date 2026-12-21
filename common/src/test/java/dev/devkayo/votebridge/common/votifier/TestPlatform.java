@@ -6,7 +6,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import dev.devkayo.votebridge.common.Platform;
 
 // Thread safe, since the listener logs from its socket threads.
-final class TestPlatform implements Platform {
+class TestPlatform implements Platform {
 
     private final List<String> notes = new CopyOnWriteArrayList<>();
 

@@ -20,7 +20,9 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Queue;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -60,7 +62,9 @@ public final class VotifierServer implements AutoCloseable {
     private static final int MAX_V2_FRAME = 8192;
     private static final int MAX_V1_BLOCK = 1024;
     private static final int BACKLOG = 64;
-    private static final int MAX_CONNECTIONS = 32;
+    /** The version bytes come at once from a real client, so a silent one gives its worker back early. */
+    private static final int HEAD_MILLIS = 2_000;
+    private static final int MAX_CONNECTIONS = 128;
     private static final int WAITING_CONNECTIONS = 32;
     private static final long IDLE_SECONDS = 30L;
     private static final long SUMMARY_MILLIS = 60_000L;
@@ -86,6 +90,8 @@ public final class VotifierServer implements AutoCloseable {
     private final SecureRandom random = new SecureRandom();
     private final Map<Object, Integer> open = new HashMap<>();
     private final ReplayGuard replays;
+    /** Votes the site was told are fine, but the main thread has not taken yet. */
+    private final Queue<Runnable> handedOver = new ConcurrentLinkedQueue<>();
     private final Rejections busy = new Rejections(SUMMARY_MILLIS);
     private final Rejections undecryptable = new Rejections(SUMMARY_MILLIS);
     private final Rejections notAVote = new Rejections(SUMMARY_MILLIS);
@@ -177,6 +183,14 @@ public final class VotifierServer implements AutoCloseable {
         if (workers != null) {
             workers.shutdownNow();
         }
+        // A stopping server drops its scheduled tasks, and the site does not send these again.
+        for (Runnable vote = handedOver.poll(); vote != null; vote = handedOver.poll()) {
+            try {
+                vote.run();
+            } catch (RuntimeException error) {
+                platform.warn("A vote that arrived just before the listener stopped could not be handled", error);
+            }
+        }
     }
 
     private void accept() {
@@ -242,6 +256,8 @@ public final class VotifierServer implements AutoCloseable {
             }
             socket.setTcpNoDelay(true);
             Inbound in = new Inbound(socket, socket.getInputStream(), deadline);
+            Inbound opening = new Inbound(socket, socket.getInputStream(),
+                    Math.min(deadline, System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(HEAD_MILLIS)));
             OutputStream out = socket.getOutputStream();
 
             String challenge = challenge();
@@ -249,7 +265,7 @@ public final class VotifierServer implements AutoCloseable {
             out.flush();
 
             byte[] head = new byte[V2_MAGIC.length];
-            if (!in.readFully(head, 0, head.length)) {
+            if (!opening.readFully(head, 0, head.length)) {
                 return;
             }
             if (head[0] == V2_MAGIC[0] && head[1] == V2_MAGIC[1]) {
@@ -387,7 +403,18 @@ public final class VotifierServer implements AutoCloseable {
             return;
         }
         Instant sent = VoteInput.sentCastAt(timestamp, Instant.now());
-        platform.sync(() -> target.acceptVotifier(username, source, sent));
+        Runnable vote = () -> target.acceptVotifier(username, source, sent);
+        handedOver.add(vote);
+        try {
+            platform.sync(() -> {
+                if (handedOver.remove(vote)) {
+                    vote.run();
+                }
+            });
+        } catch (RuntimeException refused) {
+            handedOver.remove(vote);
+            throw refused;
+        }
     }
 
     // The HMAC covers the payload string exactly as received; re-serialising it would not match.

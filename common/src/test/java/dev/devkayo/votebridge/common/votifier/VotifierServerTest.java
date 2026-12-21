@@ -85,6 +85,26 @@ class VotifierServerTest {
     }
 
     @Test
+    void aVoteTheMainThreadNeverTookIsHandledOnClose() throws Exception {
+        TestPlatform stuck = new TestPlatform() {
+            @Override
+            public void sync(Runnable task) {
+                // a server that stops before its next tick
+            }
+        };
+        try (VotifierServer stopping = new VotifierServer(
+                stuck, "127.0.0.1", 0, TOKEN, null, () -> sink, SOCKET_TIMEOUT_MILLIS, false)) {
+            stopping.start();
+            try (VotifierClient client = new VotifierClient(stopping.boundPort())) {
+                client.sendV2(VotifierClient.envelope(payload(client.challenge()), TOKEN));
+                assertEquals("{\"status\":\"ok\"}", client.response());
+            }
+            assertTrue(sink.empty());
+        }
+        assertEquals(VOTE, sink.awaitVote(VOTE_WAIT_MILLIS));
+    }
+
+    @Test
     void acceptsPayloadWithTrailingNewlineAndEscapedSlashes() throws Exception {
         try (VotifierClient client = new VotifierClient(port)) {
             String payload = "{\"serviceName\":\"minecraftvote.net\",\"username\":\"Steve\","

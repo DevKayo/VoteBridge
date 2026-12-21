@@ -4,6 +4,7 @@ import java.net.URI;
 import java.net.URISyntaxException;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -21,6 +22,9 @@ import dev.devkayo.votebridge.common.store.TopVoter;
 public final class MenuRenderer {
 
     private static final Duration FALLBACK_COOLDOWN = Duration.ofHours(24);
+
+    /** Lets everyone vote again from 00:00 UTC instead of 24 hours after the last vote. */
+    private static final String DAILY_RESET_SITE = "minecraftvote.net";
 
     private final MenuConfig menu;
     private final MenuState state;
@@ -111,7 +115,7 @@ public final class MenuRenderer {
                 ? matchLink(button.site(), state.voteLinks())
                 : button.link());
         Instant last = state.last().site(button.site());
-        Duration left = remaining(last, Duration.ofHours(button.cooldownHours()));
+        Duration left = remaining(button);
         boolean ready = !link.isEmpty() && left.isZero();
 
         Map<String, String> site = new HashMap<>(values);
@@ -196,7 +200,7 @@ public final class MenuRenderer {
         }
         Duration soonest = null;
         for (SiteButton button : menu.sites()) {
-            Duration left = remaining(state.last().site(button.site()), Duration.ofHours(button.cooldownHours()));
+            Duration left = remaining(button);
             if (soonest == null || left.compareTo(soonest) < 0) {
                 soonest = left;
             }
@@ -217,6 +221,17 @@ public final class MenuRenderer {
         Duration ago = Duration.between(last, state.now());
         Duration shown = ago.isNegative() ? Duration.ZERO : ago;
         return Text.render(texts.lastVote(), Map.of("time", texts.time().format(shown)));
+    }
+
+    private Duration remaining(SiteButton button) {
+        Instant last = state.last().site(button.site());
+        Duration cooldown = Duration.ofHours(button.cooldownHours());
+        if (last != null && cooldown.equals(FALLBACK_COOLDOWN)
+                && DAILY_RESET_SITE.equalsIgnoreCase(button.site().trim())) {
+            Instant reset = last.truncatedTo(ChronoUnit.DAYS).plus(1, ChronoUnit.DAYS);
+            return remaining(last, Duration.between(last, reset));
+        }
+        return remaining(last, cooldown);
     }
 
     private Duration remaining(Instant last, Duration cooldown) {

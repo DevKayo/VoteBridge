@@ -73,7 +73,7 @@ sites:
       - ""
       - "&#FF00EEInformation"
       - "&#FF00EE| &fSupport the server by voting!"
-      - "&#FF00EE| &fReward: &#FF00EE2 Diamonds"
+      - "&#FF00EE| &fYou get a &#FF00EEreward &ffor every vote."
 
   # More vote sites. Remove the # in front of the lines to use one. Sites go
   # in a row from slot 12 (12, 13, 14, 15); keep slot 16 for the top voters or

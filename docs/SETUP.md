@@ -91,7 +91,7 @@ The console shows something like this:
 
 ```
 [VoteBridge] A votifier token was generated and written to plugins\VoteBridge\config.yml. Copy the value of votifier.token from there into the server settings of your vote site.
-[VoteBridge] VoteBridge 1.3.1 is up. Vote intake: the built in listener on 0.0.0.0:8192, public key for older vote sites in plugins\VoteBridge\rsa\public.key.
+[VoteBridge] VoteBridge 1.3.2 is up. Vote intake: the built in listener on 0.0.0.0:8192, public key for older vote sites in plugins\VoteBridge\rsa\public.key.
 [VoteBridge] Role: single server, and ready as a backend: forwarded votes are accepted on channel votebridge:votes as soon as proxy.secret here is the same value as on the proxy. The first forwarded vote that arrives says so in this log.
 [VoteBridge] Site API: off, because site.key in config.yml is empty. Copy the key from the server settings on minecraftvote.net.
 [VoteBridge] Rewards: the default plus 1 vote site, milestones on, vote party off, 1 vote link.
@@ -341,7 +341,7 @@ are used with `execute: PROXY`, or when the proxy has no usable secret and runs
 rewards itself. Details on the secret are in [CONFIG.md](CONFIG.md#proxy).
 
 The backend confirms every vote it accepts. If the proxy gets no confirmation
-within 15 seconds, the vote goes back into the proxy's queue and is sent again
+within 90 seconds, the vote goes back into the proxy's queue and is sent again
 on the player's next join:
 
 ```
@@ -349,8 +349,10 @@ on the player's next join:
 ```
 
 A backend without the jar, with the wrong secret or on another version
-therefore delays votes instead of losing them. Only a confirmation arriving
-more than five minutes late can lead to a second reward. Install the jar and
+therefore delays votes instead of losing them. A second reward is only possible
+when a backend paid the vote, its confirmation got lost and the player's next
+join is on another backend. Keep the clocks of all machines in sync: a backend
+refuses votes that look more than a minute old. Install the jar and
 the secret on every backend players can be on, including the lobby.
 
 ### Vote counts on a network

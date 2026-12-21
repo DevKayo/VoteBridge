@@ -1,7 +1,6 @@
 package dev.devkayo.votebridge.server;
 
 import java.io.IOException;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -13,6 +12,7 @@ import java.util.regex.Pattern;
 import dev.devkayo.votebridge.common.Text;
 import dev.devkayo.votebridge.common.config.ConfigFile;
 import dev.devkayo.votebridge.common.config.PluginConfig;
+import dev.devkayo.votebridge.common.config.VotifierMode;
 import dev.devkayo.votebridge.common.menu.ItemLook;
 import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.api.chat.ClickEvent;
@@ -31,12 +31,27 @@ final class AdminGui {
     private static final Pattern LINK = Pattern.compile("https://[^\\s\"\\\\]{4,190}");
     private static final Pattern KEY = Pattern.compile("[A-Za-z0-9_-]{16,128}");
     private static final int MAX_COMMAND = 200;
-    private static final int[] SLOTS = {10, 11, 12, 13, 14, 15, 16};
+    private static final int[] SLOTS = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25};
     private static final int MAX_COMMANDS = SLOTS.length;
+    private static final String ADMIN = "votebridge.admin";
+    /** Long enough to type a command; afterwards a line is ordinary chat again. */
+    private static final long PROMPT_MILLIS = 120_000L;
+    /** Longer, because a key pasted too late would show up in public chat. */
+    private static final long KEY_PROMPT_MILLIS = 900_000L;
+    private static final String FRESH_REMINDER = """
+
+            reminder:
+              enabled: %s
+              message:
+                - "{prefix}You can vote and support the server! &7(/vote)"
+            """;
+
+    private record Prompt(Consumer<String> accept, long until) {
+    }
 
     private final VoteBridgePlugin plugin;
     private final Scheduling scheduling;
-    private final Map<UUID, Consumer<String>> prompts = new ConcurrentHashMap<>();
+    private final Map<UUID, Prompt> prompts = new ConcurrentHashMap<>();
 
     AdminGui(VoteBridgePlugin plugin, Scheduling scheduling) {
         this.plugin = plugin;
@@ -44,13 +59,14 @@ final class AdminGui {
     }
 
     boolean waitingForInput(Player player) {
-        return prompts.containsKey(player.getUniqueId());
+        Prompt prompt = prompts.get(player.getUniqueId());
+        return prompt != null && System.currentTimeMillis() < prompt.until();
     }
 
     /** Handles the chat line of a player with an open prompt. */
     void answer(Player player, String message) {
-        Consumer<String> accept = prompts.remove(player.getUniqueId());
-        if (accept == null) {
+        Prompt prompt = prompts.remove(player.getUniqueId());
+        if (prompt == null || !allowed(player)) {
             return;
         }
         if (AdminLang.isCancel(message)) {
@@ -58,7 +74,25 @@ final class AdminGui {
             open(player);
             return;
         }
-        accept.accept(message.trim());
+        prompt.accept().accept(message.trim());
+    }
+
+    /**
+     * Runs a click one tick later: a window must not be closed or opened inside its own click event.
+     * The permission is checked again because it can be taken away while the window is open.
+     */
+    void click(Player player, AdminMenu menu, int slot, ClickType type) {
+        scheduling.forPlayer(player, () -> {
+            if (allowed(player)) {
+                menu.click(slot, type, System.currentTimeMillis());
+            } else {
+                player.closeInventory();
+            }
+        }, 1L);
+    }
+
+    private static boolean allowed(Player player) {
+        return player.hasPermission(ADMIN);
     }
 
     void forget(Player player) {
@@ -91,12 +125,19 @@ final class AdminGui {
     }
 
     void open(Player player) {
+        forget(player);
         PluginConfig config = plugin.service().config();
         List<String> commands = config.defaultReward().commands();
         String listeningText = plugin.votifierStatus().getOrDefault("votifier-label-listening", "");
-        boolean listening = !listeningText.isEmpty() && !listeningText.startsWith("no");
-        boolean link = !config.shownVoteLinks().isEmpty();
         boolean site = config.site().usable();
+        VotifierMode mode = plugin.votifierMode();
+        boolean listening = switch (mode) {
+            case NUVOTIFIER -> true;
+            // Votes come from the site API, or from a proxy: it has sent its numbers once the secrets match.
+            case OFF -> site || plugin.service().store().networkVotes() >= 0;
+            default -> !listeningText.isEmpty() && !listeningText.startsWith("no");
+        };
+        boolean link = !config.shownVoteLinks().isEmpty();
         boolean hasCommands = !commands.isEmpty();
         boolean ready = listening && hasCommands && link;
         String port = String.valueOf(config.votifier().port());
@@ -109,13 +150,14 @@ final class AdminGui {
         status.add(t(player, ready ? "status.ready" : "status.todo"));
         status.add("");
         status.add(head(t(player, "info")));
-        status.add(check(player, listening, t(player, "check.votifier") + " &8(" + port + ")", false));
+        status.add(check(player, listening, t(player, "check.votifier")
+                + (mode == VotifierMode.SELF ? " &8(" + port + ")" : ""), false));
         status.add(check(player, hasCommands, t(player, "check.reward"), false));
         status.add(check(player, link, t(player, "check.link"), false));
         status.add(check(player, site, t(player, "check.site") + " &8" + t(player, "check.optional"), true));
         status.add("");
         status.add(Text.color("&#FCD05C" + t(player, "next")));
-        String next = !listening ? t(player, "next.votifier", "port", port)
+        String next = !listening ? t(player, mode == VotifierMode.OFF ? "next.proxy" : "next.votifier", "port", port)
                 : !hasCommands ? t(player, "next.reward")
                 : !link ? t(player, "next.link") : t(player, "next.done");
         status.add(Text.color("&#FCD05C| &f" + next));
@@ -126,6 +168,7 @@ final class AdminGui {
         reward.add("");
         reward.add(head(t(player, "info")));
         reward.add(line(t(player, "reward.what")));
+        reward.addAll(ownRewards(player, config));
         reward.add("");
         reward.add(head(t(player, "now")));
         if (commands.isEmpty()) {
@@ -172,7 +215,7 @@ final class AdminGui {
         siteLore.add("");
         siteLore.add(t(player, "click.key"));
         menu.set(14, item("TRIPWIRE_HOOK", t(player, "site.name"), siteLore, site),
-                click -> ask(player, "prompt.key", text -> saveKey(player, text)));
+                click -> ask(player, "prompt.key", text -> saveKey(player, text), KEY_PROMPT_MILLIS));
 
         List<String> votifier = new ArrayList<>();
         votifier.add(t(player, "votifier.tag"));
@@ -199,26 +242,38 @@ final class AdminGui {
         test.add(t(player, "click.test"));
         menu.set(16, item("EMERALD", t(player, "test.name"), test, false), click -> {
             player.closeInventory();
-            plugin.service().accept(player.getName(), "test", false, Instant.now());
+            plugin.service().acceptTest(player.getName(), "test");
             player.sendMessage(say(player, "tested"));
         });
 
         menu.set(20, toggle(player, "broadcast.name", "broadcast.what", config.broadcasts().enabled()),
                 click -> change(player, text -> ConfigFile.setBoolean(text, "broadcasts", "enabled",
-                        !plugin.service().config().broadcasts().enabled()), false));
+                        !config.broadcasts().enabled(), "\nbroadcasts:\n  enabled: "
+                                + !config.broadcasts().enabled() + "\n"), false));
         menu.set(22, item("COMPARATOR", t(player, "reload.name"), List.of(t(player, "tag"), "",
                 head(t(player, "info")), line(t(player, "reload.what")), line(t(player, "help3")),
                 line(t(player, "help4")), "", t(player, "click.reload")), false),
                 click -> {
-                    plugin.reload();
-                    plugin.reloadMenu();
-                    player.sendMessage(say(player, "reloaded"));
+                    boolean ok = plugin.reload() & plugin.reloadMenu();
+                    player.sendMessage(say(player, ok ? "reloaded" : "reload.failed"));
                     open(player);
                 });
         menu.set(24, toggle(player, "reminder.name", "reminder.what", config.reminder().enabled()),
                 click -> change(player, text -> ConfigFile.setBoolean(text, "reminder", "enabled",
-                        !plugin.service().config().reminder().enabled()), false));
+                        !config.reminder().enabled(),
+                        FRESH_REMINDER.formatted(!config.reminder().enabled())), false));
         menu.open(player);
+    }
+
+    /** The sites whose own entry under rewards.sites replaces the reward set here. */
+    private static List<String> ownRewards(Player player, PluginConfig config) {
+        if (config.siteRewards().isEmpty()) {
+            return List.of();
+        }
+        List<String> lines = new ArrayList<>();
+        lines.add(line("&#FCD05C" + t(player, "reward.own")));
+        config.siteRewards().keySet().stream().limit(3).forEach(site -> lines.add(sub(shorten(site))));
+        return lines;
     }
 
     private static String check(Player player, boolean ok, String label, boolean optional) {
@@ -231,32 +286,31 @@ final class AdminGui {
     }
 
     private void reward(Player player) {
+        forget(player);
         PluginConfig config = plugin.service().config();
         List<String> commands = config.defaultReward().commands();
-        AdminMenu menu = new AdminMenu(t(player, "title.reward"), 3);
+        AdminMenu menu = new AdminMenu(t(player, "title.reward"), 5);
 
         if (commands.isEmpty()) {
             menu.set(13, item("PAPER", t(player, "reward.empty"), List.of(t(player, "reward.tag"), "",
                     line(t(player, "reward.empty.lore")), line(t(player, "reward.empty.lore2"))), false));
         }
         for (int index = 0; index < commands.size() && index < MAX_COMMANDS; index++) {
-            int position = index;
-            menu.set(SLOTS[index], item("PAPER", "§f" + shorten(commands.get(index)),
+            String command = commands.get(index);
+            menu.set(SLOTS[index], item("PAPER", "§f" + shorten(command),
                     List.of(t(player, "reward.cmd.tag"), "", head(t(player, "info")),
                             line(t(player, "reward.cmd.runs")),
                             line(t(player, "reward.cmd.order", "n", String.valueOf(index + 1))), "",
                             t(player, "reward.remove")), false), click -> {
                                 if (click == ClickType.RIGHT || click == ClickType.SHIFT_RIGHT) {
-                                    List<String> left = new ArrayList<>(commands);
-                                    left.remove(position);
-                                    changeReward(player, left);
+                                    changeReward(player, now -> now.remove(command));
                                 }
                             });
         }
 
-        menu.set(19, item("ARROW", t(player, "back"), List.of(t(player, "back.lore")), false), click -> open(player));
-        presetButton(menu, player, 21, "1 Diamond", "give {player} diamond 1", commands);
-        menu.set(22, item("LIME_DYE", t(player, "reward.add"), List.of(t(player, "reward.tag"), "",
+        menu.set(37, item("ARROW", t(player, "back"), List.of(t(player, "back.lore")), false), click -> open(player));
+        presetButton(menu, player, 39, "1 Diamond", "give {player} diamond 1");
+        menu.set(40, item("LIME_DYE", t(player, "reward.add"), List.of(t(player, "reward.tag"), "",
                 head(t(player, "info")), line(t(player, "reward.add.what")),
                 line(t(player, "reward.add.example") + ": &#FF00EEgive {player} diamond 3"),
                 line(t(player, "reward.add.player")), line(t(player, "reward.help3")), "",
@@ -267,22 +321,21 @@ final class AdminGui {
                         reject(player, "prompt.bad.command");
                         return;
                     }
-                    changeReward(player, plus(commands, command));
+                    addReward(player, command);
                 }));
-        presetButton(menu, player, 23, "5 Emeralds", "give {player} emerald 5", commands);
+        presetButton(menu, player, 41, "5 Emeralds", "give {player} emerald 5");
 
         String message = config.defaultReward().message();
-        menu.set(25, item("OAK_SIGN", t(player, "reward.msg.name"), List.of(t(player, "reward.tag"), "",
+        menu.set(43, item("OAK_SIGN", t(player, "reward.msg.name"), List.of(t(player, "reward.tag"), "",
                 head(t(player, "info")), line(t(player, "reward.msg.what")), "", head(t(player, "now")),
                 line(message.isEmpty() ? t(player, "reward.msg.none") : shorten(Text.strip(message)))), false));
         menu.open(player);
     }
 
-    private void presetButton(AdminMenu menu, Player player, int slot, String what, String command,
-            List<String> commands) {
+    private void presetButton(AdminMenu menu, Player player, int slot, String what, String command) {
         menu.set(slot, item("LIME_DYE", t(player, "reward.preset", "what", what), List.of(t(player, "reward.tag"), "",
                 head(t(player, "info")), line(t(player, "reward.preset.what")), sub(command), "",
-                t(player, "click.preset")), false), click -> changeReward(player, plus(commands, command)));
+                t(player, "click.preset")), false), click -> addReward(player, command));
     }
 
     private void details(Player player) {
@@ -309,8 +362,12 @@ final class AdminGui {
     // ---- changes -----------------------------------------------------------------------------
 
     private void ask(Player player, String key, Consumer<String> accept) {
+        ask(player, key, accept, PROMPT_MILLIS);
+    }
+
+    private void ask(Player player, String key, Consumer<String> accept, long millis) {
         player.closeInventory();
-        prompts.put(player.getUniqueId(), accept);
+        prompts.put(player.getUniqueId(), new Prompt(accept, System.currentTimeMillis() + millis));
         player.sendMessage("");
         player.sendMessage(say(player, key));
         player.sendMessage(say(player, "prompt.cancel"));
@@ -338,8 +395,20 @@ final class AdminGui {
         open(player);
     }
 
-    private void changeReward(Player player, List<String> commands) {
-        change(player, config -> ConfigFile.setDefaultRewardCommands(config, commands), true);
+    private void addReward(Player player, String command) {
+        if (plugin.service().config().defaultReward().commands().size() >= MAX_COMMANDS) {
+            player.sendMessage(say(player, "reward.full"));
+            reward(player);
+            return;
+        }
+        changeReward(player, now -> now.add(command));
+    }
+
+    private void changeReward(Player player, Consumer<List<String>> edit) {
+        change(player, config -> ConfigFile.editDefaultRewardCommands(config, commands -> {
+            edit.accept(commands);
+            return commands;
+        }), true);
     }
 
     /** Writes the edit into config.yml, applies it and shows the window again. */
@@ -353,11 +422,9 @@ final class AdminGui {
                 plugin.getLogger().warning("The admin menu could not write config.yml: " + error.getMessage());
                 saved = false;
             }
-            boolean ok = saved;
+            boolean written = saved;
             scheduling.global(() -> {
-                if (ok) {
-                    plugin.reload();
-                }
+                boolean ok = written && plugin.reload();
                 scheduling.forPlayer(player, () -> {
                     player.sendMessage(say(player, ok ? "saved" : "failed"));
                     if (backToReward) {
@@ -371,14 +438,6 @@ final class AdminGui {
     }
 
     // ---- helpers -----------------------------------------------------------------------------
-
-    private static List<String> plus(List<String> commands, String added) {
-        List<String> copy = new ArrayList<>(commands);
-        if (copy.size() < MAX_COMMANDS) {
-            copy.add(added);
-        }
-        return copy;
-    }
 
     private ItemStack toggle(Player player, String nameKey, String whatKey, boolean on) {
         return item(on ? "LIME_DYE" : "GRAY_DYE", t(player, nameKey), List.of(t(player, "tag"), "",

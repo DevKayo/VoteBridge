@@ -32,7 +32,7 @@ public record ProxyVoteMessage(String player, String site, long castAt, long sen
     static final byte ACK = 5;
 
     private static final SecureRandom RANDOM = new SecureRandom();
-    private static final long MAX_AGE_MILLIS = 60_000L;
+    static final long MAX_AGE_MILLIS = 60_000L;
 
     public ProxyVoteMessage(String player, String site, long castAt, long sentAt, NetworkCount count) {
         this(player, site, castAt, sentAt, RANDOM.nextLong(), count);

@@ -72,6 +72,20 @@ class MenuRendererTest {
                 party, top);
     }
 
+    @Test
+    void theOwnSiteIsReadyAgainFromMidnightUtc() {
+        LastVotes yesterday = new LastVotes(Instant.parse("2026-12-08T22:00:00Z"), Map.of(
+                "minecraftvote.net", Instant.parse("2026-12-08T22:00:00Z"),
+                "other.net", Instant.parse("2026-12-09T02:00:00Z")));
+        List<String> links = List.of("https://minecraftvote.net/vote/x", "https://other.net/v");
+
+        Map<Integer, MenuSlot> slots = bySlot(MenuRenderer.render(menu(),
+                state(PlayerVotes.NONE, yesterday, links, 0, List.of())));
+
+        assertEquals("ready", slots.get(11).look().lore().get(0));
+        assertTrue(slots.get(15).look().lore().get(0).startsWith("wait "));
+    }
+
     private static Map<Integer, MenuSlot> bySlot(List<MenuSlot> slots) {
         Map<Integer, MenuSlot> map = new TreeMap<>();
         slots.forEach(slot -> map.put(slot.slot(), slot));
@@ -118,7 +132,7 @@ class MenuRendererTest {
                 List.of("https://minecraftvote.net/vote/x", "other.net/vote/x"), 49,
                 List.of(new TopVoter("Notch", 6), new TopVoter("jeb_", 4), new TopVoter("Dinnerbone", 1)))));
 
-        assertEquals(List.of("wait 21h 0m"), slots.get(11).look().lore());
+        assertEquals(List.of("wait 12h 0m"), slots.get(11).look().lore());
         assertEquals(List.of("ready", "click"), slots.get(15).look().lore());
         assertEquals("https://other.net/vote/x",
                 assertInstanceOf(MenuAction.OpenLink.class, slots.get(15).action()).url());

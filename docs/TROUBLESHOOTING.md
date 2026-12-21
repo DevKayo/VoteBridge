@@ -132,7 +132,7 @@ Votifier intake is down.
 
 - NuVotifier holds the port. With `votifier.mode: AUTO` the plugin would use
   NuVotifier's event instead of binding (not on Velocity), so you are probably
-  on `SELF`. Remove NuVotifier or set `votifier.mode` to `NUVOTIFIER`.
+  on `SELF`. Remove NuVotifier or, except on Velocity, set `votifier.mode` to `NUVOTIFIER`.
 - Another plugin or server on the same machine uses the port. Set a free
   `votifier.port` and update it at the vote sites.
 - On Linux, ports below 1024 need root.

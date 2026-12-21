@@ -29,6 +29,8 @@ public record PluginConfig(
     /** The shipped example link, replaced once the site API provides the real one. */
     public static final String PLACEHOLDER_VOTE_LINK = "/vote/your-server";
 
+    private static final PluginConfig FALLBACK = buildFallback();
+
     public PluginConfig {
         voteLinks = List.copyOf(voteLinks);
         siteRewards = Map.copyOf(siteRewards);
@@ -41,6 +43,15 @@ public record PluginConfig(
      * token would be regenerated and written over the real one in the file.
      */
     public static PluginConfig fallback() {
+        return FALLBACK;
+    }
+
+    /** True while config.yml could not be read, so nobody knows which rewards to pay. */
+    public boolean isFallback() {
+        return this == FALLBACK;
+    }
+
+    private static PluginConfig buildFallback() {
         PluginConfig defaults = defaults();
         return new PluginConfig(defaults.site, defaults.voteLinks, defaults.execute, defaults.proxySecret,
                 defaults.messages, defaults.defaultReward, defaults.siteRewards, defaults.milestones,

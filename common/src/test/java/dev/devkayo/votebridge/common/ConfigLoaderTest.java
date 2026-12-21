@@ -135,7 +135,8 @@ class ConfigLoaderTest {
     void fallsBackToDefaultsForAnEmptyFile() {
         PluginConfig config = parse("{}");
 
-        assertFalse(config.site().enabled());
+        assertTrue(config.site().enabled());
+        assertFalse(config.site().usable());
         assertEquals(ExecuteMode.SERVER, config.execute());
         assertTrue(config.voteLinks().isEmpty());
         assertTrue(config.defaultReward().isEmpty());

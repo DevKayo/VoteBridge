@@ -11,6 +11,14 @@ public interface VoteSink {
     /** @param castAt when the vote was cast; used to match a polled vote to its Votifier delivery */
     void accept(String player, String site, boolean fromVotifier, Instant castAt);
 
+    /**
+     * A vote from {@code /vb test}. It must not count as the site's delivery of a
+     * real vote, or the player's next real vote would be skipped as a repeat.
+     */
+    default void acceptTest(String player, String site) {
+        accept(player, site, false, Instant.now());
+    }
+
     /** Hands out or forwards queued votes for a player and returns how many there were. */
     int claim(String player);
 

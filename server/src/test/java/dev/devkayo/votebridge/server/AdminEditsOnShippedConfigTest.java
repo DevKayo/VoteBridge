@@ -33,8 +33,8 @@ class AdminEditsOnShippedConfigTest {
         edited = ConfigFile.setDefaultRewardCommands(edited, List.of("give {player} diamond 3", "tell {player} hi"));
         edited = ConfigFile.addListEntry(edited, "vote-links", "https://example.org/vote/abc");
         edited = ConfigFile.setInBlock(edited, "site", "key", "mv_abcdefghijklmnop1234", "\nsite:\n  key: \"x\"\n");
-        edited = ConfigFile.setBoolean(edited, "broadcasts", "enabled", false);
-        edited = ConfigFile.setBoolean(edited, "reminder", "enabled", false);
+        edited = ConfigFile.setBoolean(edited, "broadcasts", "enabled", false, "");
+        edited = ConfigFile.setBoolean(edited, "reminder", "enabled", false, "");
 
         PluginConfig config = parse(edited);
 
@@ -43,7 +43,7 @@ class AdminEditsOnShippedConfigTest {
         assertEquals("mv_abcdefghijklmnop1234", config.site().key());
         assertFalse(config.broadcasts().enabled());
         assertFalse(config.reminder().enabled());
-        assertEquals(List.of("give {player} diamond 2"), config.siteRewards().get("minecraftvote.net").commands());
+        assertEquals(config.defaultReward(), config.rewardFor("minecraftvote.net"));
         assertTrue(edited.contains("# Quick start (3 steps)"));
     }
 

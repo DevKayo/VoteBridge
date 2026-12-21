@@ -83,7 +83,7 @@ class ProxyForwardingIntegrationTest {
     private record Proxy(TestPlatform platform, VoteStore store, ForwardingSink sink, Backbone wire, ProxyClock clock) {
     }
 
-    private record Backend(TestPlatform platform, VoteService service, ProxyVoteListener listener,
+    private record Backend(TestPlatform platform, VoteService service, ProxyVoteReceiver receiver,
             List<byte[]> replies) {
     }
 
@@ -166,11 +166,13 @@ class ProxyForwardingIntegrationTest {
         proxy.sink().accept("Notch", SITE, true, Instant.now());
         String fromProxy = proxy.wire().channels.get(0);
 
-        backend.listener().onPluginMessageReceived(
+        new ProxyVoteListener(backend.receiver(), (player, ack) -> backend.replies().add(ack))
+                .onPluginMessageReceived(
                 fromProxy + "-renamed", null, proxy.wire().payloads.get(0));
         assertTrue(backend.platform().commands.isEmpty(), "another channel must be ignored");
 
-        backend.listener().onPluginMessageReceived(fromProxy, null, proxy.wire().payloads.get(0));
+        new ProxyVoteListener(backend.receiver(), (player, ack) -> backend.replies().add(ack))
+                .onPluginMessageReceived(fromProxy, null, proxy.wire().payloads.get(0));
         assertFalse(backend.platform().commands.isEmpty(), "channel rejected: " + fromProxy);
         assertEquals(ProxyVoteMessage.CHANNEL, fromProxy);
     }
@@ -251,11 +253,12 @@ class ProxyForwardingIntegrationTest {
         Backend backend = backend(folder, SECRET, "Notch");
 
         proxy.sink().accept("Notch", SITE, true, Instant.now());
+        pass(proxy, backend, 0);
         proxy.clock().now += ForwardingSink.ACK_TIMEOUT_MILLIS;
         proxy.sink().sweep();
         assertEquals(1, proxy.store().queueSize("Notch"));
 
-        deliver(proxy, backend);
+        backend.replies().forEach(proxy.sink()::acknowledge);
 
         assertEquals(0, proxy.store().queueSize("Notch"));
         assertEquals(List.of("backend-double Notch"), backend.platform().commands);
@@ -291,6 +294,7 @@ class ProxyForwardingIntegrationTest {
     void everySendOfAVoteCarriesTheSameNonce(@TempDir Path folder) throws Exception {
         Proxy proxy = proxy(folder, SECRET);
 
+        long first = proxy.clock().now;
         proxy.sink().accept("Notch", SITE, true, Instant.now());
         proxy.clock().now += ForwardingSink.ACK_TIMEOUT_MILLIS;
         proxy.sink().sweep();
@@ -298,7 +302,7 @@ class ProxyForwardingIntegrationTest {
 
         assertEquals(2, proxy.wire().payloads.size());
         long now = proxy.clock().now;
-        assertEquals(ProxyVoteMessage.decode(proxy.wire().payloads.get(0), SECRET, now).nonce(),
+        assertEquals(ProxyVoteMessage.decode(proxy.wire().payloads.get(0), SECRET, first).nonce(),
                 ProxyVoteMessage.decode(proxy.wire().payloads.get(1), SECRET, now).nonce());
     }
 
@@ -312,10 +316,68 @@ class ProxyForwardingIntegrationTest {
         assertEquals(1, proxy.store().queueSize("Notch"));
     }
 
+    @Test
+    void aFrozenBackendDoesNotPayAVoteAnotherOnePaid(@TempDir Path folder) throws Exception {
+        Proxy proxy = proxy(folder.resolve("proxy"), SECRET);
+        Backend frozen = backend(folder.resolve("a"), SECRET, "Notch");
+        Backend other = backend(folder.resolve("b"), SECRET, "Notch");
+
+        proxy.sink().accept("Notch", SITE, true, Instant.now());
+        byte[] first = proxy.wire().payloads.get(0);
+        for (int seconds = 0; seconds < 58; seconds += 5) {
+            proxy.clock().now += 5_000;
+            proxy.sink().sweep();
+            proxy.sink().claim("Notch");
+        }
+        if (proxy.wire().payloads.size() > 1) {
+            deliverLatest(proxy, other, true);
+        }
+        frozen.receiver().receive(first, proxy.clock().now - 1_000, ack -> { });
+
+        assertEquals(1, frozen.platform().commands.size() + other.platform().commands.size());
+    }
+
+    @Test
+    void aVoteOnItsWaySurvivesAProxyCrash(@TempDir Path folder) throws Exception {
+        Proxy proxy = proxy(folder, SECRET);
+        proxy.sink().accept("Notch", SITE, true, Instant.now());
+        proxy.store().flush();
+
+        VoteStore restarted = store(folder.resolve("proxy"));
+        assertEquals(1, restarted.queueSize("Notch"));
+        assertEquals(1, proxy.sink().unconfirmed());
+
+        deliver(proxy, backend(folder.resolve("backend"), SECRET, "Notch"));
+        proxy.store().flush();
+        restarted.load();
+        assertEquals(0, restarted.queueSize("Notch"));
+    }
+
+    @Test
+    void aConnectionThatClosesWhileSendingKeepsTheVotes(@TempDir Path folder) throws Exception {
+        Proxy proxy = proxy(folder, SECRET);
+        ForwardingSink sink = new ForwardingSink(proxy.platform(), proxy.store(),
+                () -> parse(PROXY_CONFIG.formatted(SECRET)), new ForwardSender() {
+                    @Override
+                    public boolean send(String player, String channel, byte[] payload) {
+                        throw new IllegalStateException("not connected");
+                    }
+
+                    @Override
+                    public boolean connected(String player) {
+                        return true;
+                    }
+                });
+        for (int index = 0; index < 5; index++) {
+            proxy.store().enqueue("Notch", SITE, 50);
+        }
+        sink.claim("Notch");
+        assertEquals(5, proxy.store().queueSize("Notch"));
+    }
+
     private static void deliver(Proxy proxy, Backend backend) {
         for (int index = 0; index < proxy.wire().payloads.size(); index++) {
-            backend.listener().onPluginMessageReceived(
-                    proxy.wire().channels.get(index), null, proxy.wire().payloads.get(index));
+            pass(proxy, backend, index);
         }
         for (byte[] reply : backend.replies()) {
             proxy.sink().acknowledge(reply);
@@ -325,14 +387,18 @@ class ProxyForwardingIntegrationTest {
 
     private static void deliverLatest(Proxy proxy, Backend backend, boolean ackArrives) {
         int last = proxy.wire().payloads.size() - 1;
-        backend.listener().onPluginMessageReceived(
-                proxy.wire().channels.get(last), null, proxy.wire().payloads.get(last));
+        pass(proxy, backend, last);
         if (ackArrives) {
             for (byte[] reply : backend.replies()) {
                 proxy.sink().acknowledge(reply);
             }
         }
         backend.replies().clear();
+    }
+
+    private static void pass(Proxy proxy, Backend backend, int index) {
+        assertEquals(ProxyVoteMessage.CHANNEL, proxy.wire().channels.get(index));
+        backend.receiver().receive(proxy.wire().payloads.get(index), proxy.clock().now, backend.replies()::add);
     }
 
     private static Proxy proxy(Path folder, String secret) throws IOException {
@@ -358,8 +424,7 @@ class ProxyForwardingIntegrationTest {
         ProxyVoteReceiver receiver = new ProxyVoteReceiver(
                 platform, service::config, () -> service, folder.resolve("config.yml"));
         List<byte[]> replies = new ArrayList<>();
-        return new Backend(platform, service, new ProxyVoteListener(receiver, (player, ack) -> replies.add(ack)),
-                replies);
+        return new Backend(platform, service, receiver, replies);
     }
 
     private static VoteStore store(Path folder) throws IOException {

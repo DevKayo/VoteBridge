@@ -1,11 +1,10 @@
 package dev.devkayo.votebridge.server;
 
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
-import java.util.regex.Pattern;
+import dev.devkayo.votebridge.common.VoteInput;
 import dev.devkayo.votebridge.common.VoteService;
 import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
@@ -23,9 +22,6 @@ final class AdminCommand implements CommandExecutor, TabCompleter {
 
     // Matches no configured site, so a test vote gets the default reward.
     private static final String TEST_SITE = "test";
-
-    // Loose so that prefixed Floodgate names such as .Steve pass.
-    private static final Pattern USERNAME = Pattern.compile("\\S{1,32}");
 
     private final VoteBridgePlugin plugin;
 
@@ -95,12 +91,12 @@ final class AdminCommand implements CommandExecutor, TabCompleter {
             send(sender, "usage");
             return;
         }
-        if (!USERNAME.matcher(args[1]).matches()) {
+        if (!VoteInput.validPlayer(args[1])) {
             send(sender, "player-not-found", Map.of("player", args[1]));
             return;
         }
         String site = args.length > 2 ? args[2] : TEST_SITE;
-        plugin.service().accept(args[1], site, false, Instant.now());
+        plugin.service().acceptTest(args[1], site);
         send(sender, "test-sent", Map.of("player", args[1], "site", site));
     }
 

@@ -156,7 +156,7 @@ crate keys, ranks and vote parties, is in [CONFIG.md](docs/CONFIG.md).
 | `/vote links` | `votebridge.use` | Prints the links from `vote-links` as clickable chat links. |
 | `/vote claim` | `votebridge.use` | Hands out rewards waiting in the offline queue. |
 | `/vb` | `votebridge.admin` | Opens the admin window (players only). On a proxy it lists the commands. |
-| `/vb status` | `votebridge.admin` | Proxy only. Shows how votes arrive and what is set up. |
+| `/vb status` | `votebridge.admin` | Proxy only. Shows how votes arrive, what is set up and how many votes wait. |
 | `/vb reload` | `votebridge.admin` | Reloads the config, re-runs the MinecraftVote.net lookup and retries the Votifier bind. |
 | `/vb votifier` | `votebridge.admin` | Shows the intake mode, the bound address, the public key path and whether the token is set. |
 | `/vb test <player> [site]` | `votebridge.admin` | Runs the reward path as if a vote had arrived. Without a site it uses `rewards.default`. Counts like a real vote. |
@@ -196,6 +196,8 @@ With PlaceholderAPI installed, the server jar registers:
 | `%votebridge_votes_month%` | Votes this calendar month |
 | `%votebridge_queued%` | Rewards waiting in the offline queue |
 | `%votebridge_streak%` | Days in a row the player has voted |
+| `%votebridge_top_1_name%`, `%votebridge_top_1_votes%` | Top voters of this month, places 1 to 10 |
+| `%votebridge_party_votes%`, `%votebridge_party_needed%`, `%votebridge_party_left%` | Progress of the vote party |
 
 ## FAQ
 
@@ -239,7 +241,7 @@ console, so after running it the secret is also in `latest.log`.
 
 ## Building from source
 
-Requires JDK 17+ and Maven.
+Requires JDK 21+ and Maven. The finished jars run on Java 17+.
 
 ```bash
 git clone https://github.com/DevKayo/VoteBridge.git

@@ -1,6 +1,7 @@
 package dev.devkayo.votebridge.common.votifier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -144,7 +145,7 @@ class VotifierIntakeTest {
                 assertTrue(warning.contains("on 127.0.0.1"), warning);
                 assertTrue(warning.contains("already listens there"), warning);
                 assertTrue(warning.contains("the plugin keeps working"), warning);
-                assertTrue(warning.contains("votifier.mode to NUVOTIFIER"), warning);
+                assertFalse(warning.contains("votifier.mode to NUVOTIFIER"), warning);
                 assertTrue(warning.contains("votifier.port to a free port"), warning);
                 assertTrue(warning.contains("server settings of your vote site"), warning);
                 assertTrue(warning.contains("/vb reload"), warning);

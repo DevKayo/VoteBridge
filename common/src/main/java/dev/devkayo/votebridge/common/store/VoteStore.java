@@ -2,13 +2,18 @@ package dev.devkayo.votebridge.common.store;
 
 import java.io.IOException;
 import java.io.Reader;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.StandardOpenOption;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
@@ -22,6 +27,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import dev.devkayo.votebridge.common.config.MilestonePeriod;
 import dev.devkayo.votebridge.common.config.Section;
 import dev.devkayo.votebridge.common.config.Yaml;
@@ -32,8 +39,11 @@ import dev.devkayo.votebridge.common.config.Yaml;
  */
 public final class VoteStore {
 
-    /** The site API only serves the last 24 hours. */
-    private static final Duration HISTORY = Duration.ofHours(26);
+    /**
+     * Longer than a repeated vote can come in: the site API serves the last 24
+     * hours, and VoteInput trusts the cast time of a Votifier vote for 48.
+     */
+    private static final Duration HISTORY = Duration.ofHours(50);
 
     /** How long after a Votifier delivery the same vote may still show up in a poll. */
     public static final Duration SAME_VOTE = Duration.ofMinutes(30);
@@ -61,6 +71,11 @@ public final class VoteStore {
 
     /** Allowed clock drift between site and server. */
     private static final Duration CLOCK_SLACK = Duration.ofMinutes(2);
+
+    /** Around the turn of the month proxy and backend may disagree on which month it is. */
+    private static final Duration MONTH_TURN = CLOCK_SLACK;
+
+    private static final int BACKUPS_KEPT = 7;
 
     private static final DateTimeFormatter MONTH =
             DateTimeFormatter.ofPattern("yyyy-MM").withZone(ZoneOffset.UTC);
@@ -121,6 +136,9 @@ public final class VoteStore {
         }
         try (Reader reader = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
             Section root = Yaml.read(reader, Yaml.MAX_STORE_CODE_POINTS);
+            if (!root.keys().contains("players")) {
+                throw new IOException("it is empty or cut off");
+            }
             partyVotes = root.integer("party-votes", 0);
             networkVotes = root.longValue("network-votes", -1L);
             Section playerSection = root.section("players");
@@ -171,10 +189,11 @@ public final class VoteStore {
             }
             Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
             try {
-                String yaml = snapshot();
+                // Writing the text takes long with many players, so it happens outside the store lock.
+                String yaml = Yaml.write(snapshot());
                 Files.createDirectories(file.getParent());
-                Files.writeString(temporary, yaml, StandardCharsets.UTF_8);
-                Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+                backUp();
+                replaceFile(temporary, yaml);
             } catch (IOException error) {
                 dirty.set(true);
                 throw error;
@@ -185,7 +204,59 @@ public final class VoteStore {
         }
     }
 
-    private synchronized String snapshot() {
+    /**
+     * Like {@link #flush()}, but throws when the file must not be written, so the
+     * caller knows whether what it is about to confirm would survive a crash.
+     */
+    public void persist() throws IOException {
+        if (frozen) {
+            throw new IOException(file.getFileName() + " is not being saved, see the warning from the start");
+        }
+        flush();
+    }
+
+    // Without force() a power loss can keep the rename but lose the content, leaving an empty file.
+    private void replaceFile(Path temporary, String yaml) throws IOException {
+        try (FileChannel out = FileChannel.open(temporary, StandardOpenOption.CREATE,
+                StandardOpenOption.WRITE, StandardOpenOption.TRUNCATE_EXISTING)) {
+            ByteBuffer bytes = ByteBuffer.wrap(yaml.getBytes(StandardCharsets.UTF_8));
+            while (bytes.hasRemaining()) {
+                out.write(bytes);
+            }
+            out.force(true);
+        }
+        try {
+            Files.move(temporary, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (AtomicMoveNotSupportedException unsupported) {
+            Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+        }
+    }
+
+    // The first save of a day keeps the file as it was. A failed copy must not stop the save.
+    private void backUp() {
+        Path folder = file.resolveSibling("backups");
+        String prefix = file.getFileName() + ".";
+        Path copy = folder.resolve(prefix + LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC));
+        if (Files.exists(copy) || !Files.exists(file)) {
+            return;
+        }
+        try {
+            Files.createDirectories(folder);
+            Files.copy(file, copy);
+            List<Path> copies;
+            try (Stream<Path> files = Files.list(folder)) {
+                copies = files.filter(path -> path.getFileName().toString().matches(
+                        Pattern.quote(prefix) + "\\d{4}-\\d{2}-\\d{2}")).sorted().toList();
+            }
+            for (Path old : copies.subList(0, Math.max(0, copies.size() - BACKUPS_KEPT))) {
+                Files.deleteIfExists(old);
+            }
+        } catch (IOException ignored) {
+            // tried again with the next save
+        }
+    }
+
+    private synchronized Map<String, Object> snapshot() {
         prune();
         Map<String, Object> root = new LinkedHashMap<>();
         root.put("party-votes", partyVotes);
@@ -201,7 +272,9 @@ public final class VoteStore {
             entry.put("total", player.total);
             entry.put("month", player.month);
             entry.put("month-key", player.monthKey);
-            entry.put("queue", new ArrayList<>(player.queue));
+            List<String> queue = new ArrayList<>(player.queue);
+            queue.addAll(player.inFlight);
+            entry.put("queue", queue);
             List<String> stamps = new ArrayList<>();
             player.votifierAt.forEach(stamp -> stamps.add(Long.toString(stamp)));
             entry.put("votifier-at", stamps);
@@ -228,7 +301,7 @@ public final class VoteStore {
         });
         root.put("players", playerMap);
         root.put("handled-votes", new LinkedHashMap<>(handledVotes));
-        return Yaml.write(root);
+        return root;
     }
 
     public synchronized VoteCounts addVote(String name, MilestonePeriod period) {
@@ -260,7 +333,11 @@ public final class VoteStore {
     }
 
     private long today() {
-        return Math.floorDiv(clock.millis(), Duration.ofDays(1).toMillis());
+        return day(clock.millis());
+    }
+
+    private static long day(long millis) {
+        return Math.floorDiv(millis, Duration.ofDays(1).toMillis());
     }
 
     public synchronized PlayerVotes votes(String name) {
@@ -356,6 +433,23 @@ public final class VoteStore {
         }
     }
 
+    /**
+     * Keeps a vote that is on its way to a backend in the file until
+     * {@link #settled}, so a crash of the proxy in between does not lose it.
+     */
+    public synchronized void sent(String name, QueuedVote vote) {
+        player(name).inFlight.add(vote.encode());
+        changed();
+    }
+
+    /** The backend confirmed the vote, or it is back in the queue. */
+    public synchronized void settled(String name, QueuedVote vote) {
+        Player player = players.get(key(name));
+        if (player != null && player.inFlight.remove(vote.encode())) {
+            changed();
+        }
+    }
+
     /** The sites of the queued votes, which are removed from the queue. */
     public synchronized List<String> drainQueue(String name) {
         return drainQueuedVotes(name).stream().map(QueuedVote::site).toList();
@@ -370,6 +464,11 @@ public final class VoteStore {
         player.queue.clear();
         changed();
         return taken;
+    }
+
+    /** Votes of all players that wait in the queue. */
+    public synchronized int queuedTotal() {
+        return players.values().stream().mapToInt(player -> player.queue.size()).sum();
     }
 
     public synchronized int queueSize(String name) {
@@ -412,7 +511,7 @@ public final class VoteStore {
         player.name = name;
         rollMonth(player);
         player.total = Math.max(count.total(), player.total + 1);
-        player.month = Math.max(count.month(), player.month + 1);
+        player.month = atMonthTurn() ? player.month + 1 : Math.max(count.month(), player.month + 1);
         if (count.streak() > 0) {
             player.streak = count.streak();
             player.streakDay = today();
@@ -429,21 +528,34 @@ public final class VoteStore {
     public synchronized void raiseCounts(String name, int total, int month) {
         Player player = player(name);
         rollMonth(player);
-        if (total > player.total || month > player.month) {
+        int thisMonth = atMonthTurn() ? player.month : month;
+        if (total > player.total || thisMonth > player.month) {
             player.total = Math.max(player.total, total);
-            player.month = Math.max(player.month, month);
+            player.month = Math.max(player.month, thisMonth);
             changed();
         }
     }
 
-    /** What the proxy knows about one player, for the backend's menu and placeholders. */
-    public synchronized NetworkSync networkSync(String name, int topSize) {
+    public NetworkSync networkSync(String name, int topSize) {
+        return networkSync(name, topSize, 0);
+    }
+
+    /**
+     * What the proxy knows about one player, for the backend's menu and placeholders.
+     * Votes that have their numbers but no ack yet are left out: they are sent again
+     * after this, and the backend would count them a second time. {@code inFlight} are
+     * those not in the queue.
+     */
+    public synchronized NetworkSync networkSync(String name, int topSize, int inFlight) {
         Player player = players.get(key(name));
         PlayerVotes votes = votes(name);
         Map<String, Long> sites = player == null ? Map.of() : new LinkedHashMap<>(player.siteVotes);
         long last = player == null ? 0L : player.lastVote;
         long streakDay = player == null ? 0L : player.streakDay;
-        return new NetworkSync(name, votes.total(), votes.month(), votes.streak(), streakDay, last, sites,
+        int unconfirmed = inFlight + (player == null ? 0 : (int) player.queue.stream()
+                .filter(raw -> QueuedVote.decode(raw).count() != null).count());
+        return new NetworkSync(name, Math.max(0, votes.total() - unconfirmed),
+                Math.max(0, votes.month() - unconfirmed), votes.streak(), streakDay, last, sites,
                 Math.max(0L, networkVotes), topThisMonth(topSize));
     }
 
@@ -467,7 +579,7 @@ public final class VoteStore {
         player.name = sync.player();
         rollMonth(player);
         int total = Math.max(player.total, sync.total());
-        int month = Math.max(player.month, sync.month());
+        int month = atMonthTurn() ? player.month : Math.max(player.month, sync.month());
         long lastVote = Math.max(player.lastVote, sync.lastVote());
         Map<String, Long> sites = new LinkedHashMap<>(player.siteVotes);
         sync.sites().forEach((site, at) -> sites.merge(site.toLowerCase(Locale.ROOT), at, Math::max));
@@ -503,7 +615,7 @@ public final class VoteStore {
      * site retried an hour later still matches the polled vote.
      */
     public synchronized void markVotifierVote(String name, Instant castAt) {
-        player(name).votifierAt.add(Math.min(castAt.toEpochMilli(), clock.millis()));
+        player(name).votifierAt.add(castAt.toEpochMilli());
         changed();
     }
 
@@ -549,7 +661,9 @@ public final class VoteStore {
     /**
      * True when a Votifier vote for that player was rewarded within
      * {@code tolerance} after {@code castAt}. The site stores a vote before
-     * sending it, so the mark normally lies after {@code castAt}.
+     * sending it, so the mark normally lies after {@code castAt}. The site lets
+     * a player vote again from 00:00 UTC, so a mark on the next day is another
+     * vote.
      */
     public synchronized boolean votifierHandled(String name, Instant castAt, Duration tolerance) {
         Player player = players.get(key(name));
@@ -559,7 +673,9 @@ public final class VoteStore {
         long cast = castAt.toEpochMilli();
         long ahead = tolerance.toMillis();
         return player.votifierAt.stream()
-                .anyMatch(stamp -> stamp - cast <= ahead && cast - stamp <= CLOCK_SLACK.toMillis());
+                .anyMatch(stamp -> day(stamp) == day(cast)
+                        && (Math.abs(stamp - cast) <= CLOCK_SLACK.toMillis()
+                        || stamp > cast && stamp - cast <= ahead));
     }
 
     /**
@@ -598,7 +714,8 @@ public final class VoteStore {
             return false;
         }
         long cast = castAt.toEpochMilli();
-        return player.polledAt.stream().anyMatch(stamp -> Math.abs(stamp - cast) <= CLOCK_SLACK.toMillis());
+        return player.polledAt.stream().anyMatch(stamp -> day(stamp) == day(cast)
+                && Math.abs(stamp - cast) <= CLOCK_SLACK.toMillis());
     }
 
     /** True the first time a vote id is seen. */
@@ -633,6 +750,13 @@ public final class VoteStore {
             player.month = 0;
             dirty.set(true);
         }
+    }
+
+    // A month count from the other side may still belong to last month, and it would stay for all of
+    // the new one because counts only grow. The next vote or join after the turn brings it again.
+    private boolean atMonthTurn() {
+        Instant now = clock.instant();
+        return !MONTH.format(now.minus(MONTH_TURN)).equals(MONTH.format(now.plus(MONTH_TURN)));
     }
 
     private void prune() {
@@ -670,6 +794,8 @@ public final class VoteStore {
         int month;
         String monthKey = "";
         final List<String> queue = new ArrayList<>();
+        /** Sent to a backend and not confirmed yet; saved with the queue. */
+        final List<String> inFlight = new ArrayList<>();
         final List<Long> votifierAt = new ArrayList<>();
         /** Cast times of votes rewarded through the site API. */
         final List<Long> polledAt = new ArrayList<>();

@@ -36,7 +36,7 @@ public final class ConfigLoader {
     public static PluginConfig parse(Section root) {
         Section siteSection = root.section("site");
         SiteSettings site = new SiteSettings(
-                siteSection.bool("enabled", false),
+                siteSection.bool("enabled", true),
                 siteSection.string("url", "https://minecraftvote.net"),
                 siteSection.string("key", ""),
                 siteSection.integer("poll-seconds", 300));
@@ -153,7 +153,7 @@ public final class ConfigLoader {
 
     private static Milestones milestones(Section section) {
         return new Milestones(
-                section.bool("enabled", false),
+                section.bool("enabled", true),
                 period(section.string("period", "MONTHLY")),
                 steps(section.section("steps"), "milestones.steps"));
     }

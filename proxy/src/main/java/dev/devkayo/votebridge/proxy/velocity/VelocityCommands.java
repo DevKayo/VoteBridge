@@ -6,7 +6,6 @@ import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.permission.Tristate;
 import com.velocitypowered.api.proxy.Player;
 import com.velocitypowered.api.proxy.ProxyServer;
-import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -179,7 +178,7 @@ final class VelocityCommands {
                 return;
             }
             String site = args.length > 2 ? args[2] : TEST_SITE;
-            runtime.sink().accept(args[1], site, false, Instant.now());
+            runtime.sink().acceptTest(args[1], site);
             send(source, "test-sent", Map.of("player", args[1], "site", site));
         }
 

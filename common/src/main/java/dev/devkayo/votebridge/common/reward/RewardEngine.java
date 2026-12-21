@@ -30,9 +30,13 @@ public final class RewardEngine {
         give(player, site, reward, values, prefix, true);
     }
 
-    /** @param broadcast false drops the broadcast lines, for example while a player's broadcast cooldown runs */
-    public void give(String player, String site, Reward reward, Map<String, String> values, String prefix,
+    /**
+     * @param broadcast false drops the broadcast lines, for example while a player's broadcast cooldown runs
+     * @return whether something was broadcast
+     */
+    public boolean give(String player, String site, Reward reward, Map<String, String> values, String prefix,
             boolean broadcast) {
+        boolean announced = false;
         for (Reward payout : roll(reward)) {
             RewardAction action = build(player, site, payout, values, prefix);
             if (!broadcast) {
@@ -41,8 +45,10 @@ public final class RewardEngine {
             }
             if (!action.isEmpty()) {
                 dispatcher.dispatch(action);
+                announced |= !action.broadcast().isEmpty();
             }
         }
+        return announced;
     }
 
     /** The reward itself, followed by the chance extras that hit and the pick from the random pool. */

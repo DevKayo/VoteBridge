@@ -14,6 +14,8 @@ import dev.devkayo.votebridge.common.Platform;
 import dev.devkayo.votebridge.common.VoteInput;
 import dev.devkayo.votebridge.common.VoteSink;
 import dev.devkayo.votebridge.common.config.PluginConfig;
+import dev.devkayo.votebridge.common.store.NetworkCount;
+import dev.devkayo.votebridge.common.store.NetworkSync;
 import dev.devkayo.votebridge.common.store.QueuedVote;
 import dev.devkayo.votebridge.common.store.VoteStore;
 
@@ -30,13 +32,18 @@ import dev.devkayo.votebridge.common.store.VoteStore;
  */
 public final class ForwardingSink implements VoteSink {
 
-    /** Backends handle plugin messages on the main thread, so a lag spike delays the ack. */
-    public static final long ACK_TIMEOUT_MILLIS = 15_000L;
+    /**
+     * Longer than a backend accepts a message ({@link ProxyVoteMessage#MAX_AGE_MILLIS})
+     * plus some clock drift. If the vote went back into the queue earlier, a backend
+     * that recovers from a freeze could pay it after another one already did.
+     */
+    public static final long ACK_TIMEOUT_MILLIS = ProxyVoteMessage.MAX_AGE_MILLIS + 30_000L;
 
     /** A late ack within this window still removes the requeued vote again. */
     private static final long LATE_ACK_MILLIS = 300_000L;
     private static final int LATE_ACK_MEMORY = 1_000;
     private static final long HINT_MILLIS = 600_000L;
+    private static final SecureRandom IDS = new SecureRandom();
 
     private record Pending(String player, QueuedVote vote, long sentAt) {
     }
@@ -46,7 +53,6 @@ public final class ForwardingSink implements VoteSink {
     private final Supplier<PluginConfig> config;
     private final ForwardSender sender;
     private final LongSupplier clock;
-    private static final SecureRandom IDS = new SecureRandom();
 
     /** Guards moving a vote between {@code pending}, {@code requeued} and the queue. */
     private final Object lock = new Object();
@@ -80,6 +86,15 @@ public final class ForwardingSink implements VoteSink {
     }
 
     @Override
+    public void acceptTest(String player, String site) {
+        if (!VoteInput.validPlayer(player)) {
+            VoteInput.reportRejected(platform, player, site);
+            return;
+        }
+        forward(player, VoteInput.site(site), Instant.ofEpochMilli(clock.getAsLong()), config.get());
+    }
+
+    @Override
     public void accept(String player, String site, boolean fromVotifier, Instant castAt) {
         if (!VoteInput.validPlayer(player)) {
             VoteInput.reportRejected(platform, player, site);
@@ -91,6 +106,10 @@ public final class ForwardingSink implements VoteSink {
             platform.info("Vote for " + player + " from " + source + ": already rewarded the other way, skipped.");
             return;
         }
+        forward(player, source, castAt, settings);
+    }
+
+    private void forward(String player, String source, Instant castAt, PluginConfig settings) {
         store.recordVote(player, source, castAt);
         String vote = "Vote for " + player + " from " + source;
         QueuedVote queued = new QueuedVote(source, castAt.toEpochMilli(), null);
@@ -133,8 +152,13 @@ public final class ForwardingSink implements VoteSink {
     public void sync(String player, int topSize) {
         String secret = config.get().proxySecret();
         if (!secret.isEmpty()) {
-            sender.send(player, ProxyVoteMessage.CHANNEL,
-                    ProxySyncMessage.encode(store.networkSync(player, topSize), clock.getAsLong(), secret));
+            NetworkSync numbers;
+            synchronized (lock) {
+                int inFlight = (int) pending.values().stream()
+                        .filter(vote -> vote.player().equalsIgnoreCase(player)).count();
+                numbers = store.networkSync(player, topSize, inFlight);
+            }
+            send(player, ProxySyncMessage.encode(numbers, clock.getAsLong(), secret));
         }
     }
 
@@ -157,11 +181,19 @@ public final class ForwardingSink implements VoteSink {
                 store.removeQueued(late.player(), late.vote());
                 answered = answered == null ? late : answered;
             }
+            if (answered != null) {
+                store.settled(answered.player(), answered.vote());
+            }
         }
         // A backend that counted more votes before it joined the network passes its count on here.
         if (answered != null && ack.total() > 0) {
             store.raiseCounts(answered.player(), ack.total(), ack.month());
         }
+    }
+
+    /** Votes sent to a backend that has not confirmed them yet. */
+    public int unconfirmed() {
+        return pending.size();
     }
 
     /** Puts every vote whose ack is overdue back into the queue. */
@@ -186,7 +218,8 @@ public final class ForwardingSink implements VoteSink {
                         + " Either that backend runs an older VoteBridge than this proxy (update the"
                         + " server jar there; proxy and backends must run the same version), or it"
                         + " has a different proxy.secret (run /vb proxysecret on this console and"
-                        + " compare), or it has no VoteBridge server jar at all.");
+                        + " compare), or its clock is more than a minute off (its console says so), or it"
+                        + " has no VoteBridge server jar at all.");
             }
         }
     }
@@ -218,10 +251,11 @@ public final class ForwardingSink implements VoteSink {
         long now = clock.getAsLong();
         long castAt = numbered.castAt() > 0 ? numbered.castAt() : now;
         ProxyVoteMessage message = new ProxyVoteMessage(player, numbered.site(), castAt, now, numbered.id(),
-                numbered.count());
+                currentMonth(player, numbered.count()));
         Pending sent = new Pending(player, numbered, now);
+        store.sent(player, numbered);
         pending.put(message.nonce(), sent);
-        if (!sender.send(player, ProxyVoteMessage.CHANNEL, message.encode(secret))) {
+        if (!send(player, message.encode(secret))) {
             // Already counted, so it goes back into the queue with its numbers.
             synchronized (lock) {
                 if (pending.remove(message.nonce(), sent)) {
@@ -230,6 +264,22 @@ public final class ForwardingSink implements VoteSink {
             }
         }
         return true;
+    }
+
+    // Velocity throws when the connection to the backend closed a moment ago.
+    private boolean send(String player, byte[] payload) {
+        try {
+            return sender.send(player, ProxyVoteMessage.CHANNEL, payload);
+        } catch (RuntimeException disconnected) {
+            return false;
+        }
+    }
+
+    // A vote that waited over the turn of the month still carries last month's count, which
+    // would become the player's count for the new month.
+    private NetworkCount currentMonth(String player, NetworkCount count) {
+        int month = Math.min(count.month(), store.votes(player).month());
+        return new NetworkCount(count.total(), month, count.streak(), count.streakGrew(), count.sequence());
     }
 
     private static long newId() {
@@ -242,6 +292,7 @@ public final class ForwardingSink implements VoteSink {
 
     private void requeue(Pending pending) {
         PluginConfig settings = config.get();
+        store.settled(pending.player(), pending.vote());
         if (!settings.offline().queue()
                 || !store.enqueue(pending.player(), pending.vote(), settings.offline().maxPerPlayer())) {
             platform.info("Vote for " + pending.player() + " from " + pending.vote().site() + " could not be"

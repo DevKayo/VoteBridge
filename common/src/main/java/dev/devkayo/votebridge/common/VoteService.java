@@ -29,6 +29,7 @@ public final class VoteService implements VoteSink {
     private final Clock clock;
     private final Map<String, Long> lastBroadcast = new HashMap<>();
     private volatile PluginConfig config;
+    private volatile boolean stopping;
 
     public VoteService(Platform platform, VoteStore store, RewardEngine engine, PluginConfig config) {
         this(platform, store, engine, config, Clock.systemUTC());
@@ -50,6 +51,14 @@ public final class VoteService implements VoteSink {
         this.config = replacement;
     }
 
+    /**
+     * From now on votes go to the queue even for players who are online: while a
+     * server shuts down it accepts no new tasks, so a reward could not be run.
+     */
+    public void holdRewards() {
+        stopping = true;
+    }
+
     public VoteStore store() {
         return store;
     }
@@ -67,6 +76,17 @@ public final class VoteService implements VoteSink {
         }
         store.recordVote(player, source, castAt);
         handleVote(player, source, castAt, null);
+    }
+
+    @Override
+    public void acceptTest(String player, String site) {
+        if (!VoteInput.validPlayer(player)) {
+            VoteInput.reportRejected(platform, player, site);
+            return;
+        }
+        String source = VoteInput.site(site);
+        store.recordVote(player, source, clock.instant());
+        handleVote(player, source, clock.instant(), null);
     }
 
     @Override
@@ -120,15 +140,18 @@ public final class VoteService implements VoteSink {
 
     private void handleVote(String player, String site, Instant castAt, NetworkCount count) {
         String vote = "Vote for " + player + " from " + site;
-        if (platform.isOnline(player)) {
+        // Without a readable config.yml nobody knows the reward, so the vote waits for the fixed one.
+        boolean hold = stopping || config.isFallback();
+        if (!hold && platform.isOnline(player)) {
             platform.info(vote + ": reward handed out.");
             award(player, site, true, count);
             return;
         }
         OfflineSettings offline = config.offline();
-        if (offline.queue()
-                && store.enqueue(player, new QueuedVote(site, castAt.toEpochMilli(), count), offline.maxPerPlayer())) {
-            platform.info(vote + ": player offline, the reward waits for the next join.");
+        if ((hold || offline.queue()) && store.enqueue(player, new QueuedVote(site, castAt.toEpochMilli(), count),
+                hold ? Integer.MAX_VALUE : offline.maxPerPlayer())) {
+            platform.info(vote + (hold ? ": saved, the reward waits for the next join."
+                    : ": player offline, the reward waits for the next join."));
             return;
         }
         if (offline.queue()) {
@@ -142,6 +165,10 @@ public final class VoteService implements VoteSink {
 
     @Override
     public int claim(String player) {
+        // Without a readable config.yml there are no rewards to pay; the votes wait until it is fixed.
+        if (config.isFallback()) {
+            return 0;
+        }
         List<QueuedVote> queued = store.drainQueuedVotes(player);
         for (QueuedVote vote : queued) {
             award(player, vote.site(), true, vote.count());
@@ -187,11 +214,16 @@ public final class VoteService implements VoteSink {
 
         if (deliver) {
             boolean announce = broadcastAllowed(player);
-            engine.give(player, site, withFallbackMessage(config.rewardFor(site)), values, prefix, announce);
+            boolean announced = engine.give(player, site, withFallbackMessage(config.rewardFor(site)), values, prefix, announce);
 
             for (Map.Entry<String, Reward> bonus : config.permissionBonus().entrySet()) {
                 if (platform.hasPermission(player, bonus.getKey())) {
-                    engine.give(player, site, bonus.getValue(), values, prefix, announce);
+                    announced |= engine.give(player, site, bonus.getValue(), values, prefix, announce);
+                }
+            }
+            if (announced) {
+                synchronized (lastBroadcast) {
+                    lastBroadcast.put(player.toLowerCase(Locale.ROOT), clock.millis());
                 }
             }
 
@@ -231,11 +263,7 @@ public final class VoteService implements VoteSink {
         String key = player.toLowerCase(Locale.ROOT);
         synchronized (lastBroadcast) {
             lastBroadcast.values().removeIf(at -> now - at >= cooldown);
-            if (lastBroadcast.containsKey(key)) {
-                return false;
-            }
-            lastBroadcast.put(key, now);
-            return true;
+            return !lastBroadcast.containsKey(key);
         }
     }
 

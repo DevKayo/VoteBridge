@@ -1,12 +1,16 @@
 package dev.devkayo.votebridge.common.config;
 
 import java.io.IOException;
+import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.attribute.PosixFileAttributeView;
 import java.security.SecureRandom;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 import java.util.regex.Matcher;
@@ -38,13 +42,24 @@ public final class ConfigFile {
         return secret.toString();
     }
 
-    /** Applies {@code edit} through a temporary file, so a crash cannot truncate the original. */
+    /**
+     * Applies {@code edit} through a temporary file, so a crash cannot truncate the
+     * original. An edit that would leave a file the plugin cannot load is refused:
+     * the running config would hide the damage until the next restart.
+     */
     public static void rewrite(Path file, UnaryOperator<String> edit) throws IOException {
         synchronized (WRITE_LOCK) {
             String source = Files.readString(file, StandardCharsets.UTF_8);
             String edited = edit.apply(source);
             if (edited.equals(source)) {
                 return;
+            }
+            try {
+                ConfigLoader.parse(Yaml.read(new StringReader(edited)));
+            } catch (RuntimeException broken) {
+                throw new IOException("the change does not fit the way " + file.getFileName()
+                        + " is written, so the file was left as it is. Please edit it by hand. ("
+                        + broken.getMessage() + ")", broken);
             }
             Path temporary = file.resolveSibling(file.getFileName() + ".new");
             Files.writeString(temporary, edited, StandardCharsets.UTF_8);
@@ -103,14 +118,18 @@ public final class ConfigFile {
         return config;
     }
 
-    /** Sets a true/false value inside {@code block}, which must already exist in the file. */
-    public static String setBoolean(String config, String block, String key, boolean value) {
+    /**
+     * Sets a true/false value inside {@code block}. A file from before the block
+     * existed gets {@code freshBlock} at its end.
+     */
+    public static String setBoolean(String config, String block, String key, boolean value, String freshBlock) {
         String[] lines = config.split("\n", -1);
         Pattern head = Pattern.compile("^" + Pattern.quote(block) + ":\\s*(#.*)?$");
         Pattern entry = Pattern.compile("^(\\s+)" + Pattern.quote(key) + ":.*$");
         int start = blockStart(lines, head);
         if (start < 0) {
-            return config;
+            requireMissing(lines, block);
+            return config + (config.endsWith("\n") ? "" : "\n") + freshBlock;
         }
         for (int index = start + 1; index < lines.length && inBlock(lines[index]); index++) {
             Matcher line = entry.matcher(strip(lines[index]));
@@ -126,7 +145,10 @@ public final class ConfigFile {
     /** Appends {@code value} to the top level list {@code key}; false-safe if the list is missing. */
     public static String addListEntry(String config, String key, String value) {
         String[] lines = config.split("\n", -1);
-        int start = blockStart(lines, Pattern.compile("^" + Pattern.quote(key) + ":\\s*(#.*)?$"));
+        int start = blockStart(lines, Pattern.compile("^" + Pattern.quote(key) + ":\\s*(\\[\\s*]\\s*)?(#.*)?$"));
+        if (start >= 0) {
+            lines[start] = lines[start].replaceFirst(":\\s*\\[\\s*]", ":");
+        }
         if (start < 0) {
             return config + (config.endsWith("\n") ? "" : "\n") + key + ":\n  - " + quoted(value) + "\n";
         }
@@ -153,7 +175,7 @@ public final class ConfigFile {
         for (int index = start + 1; index < lines.length && inBlock(lines[index]); index++) {
             Matcher entry = LIST_ENTRY.matcher(strip(lines[index]));
             if (entry.matches() && unquote(entry.group(2)).equals(value)) {
-                java.util.List<String> kept = new java.util.ArrayList<>(java.util.Arrays.asList(lines));
+                List<String> kept = new ArrayList<>(Arrays.asList(lines));
                 kept.remove(index);
                 return String.join("\n", kept);
             }
@@ -161,15 +183,36 @@ public final class ConfigFile {
         return config;
     }
 
+    private static void requireMissing(String[] lines, String block) {
+        if (blockStart(lines, Pattern.compile("^[\"']?" + Pattern.quote(block) + "[\"']?\\s*:.*$")) >= 0) {
+            throw unknownLayout(block);
+        }
+    }
+
+    private static IllegalArgumentException unknownLayout(String block) {
+        return new IllegalArgumentException("\"" + block + "\" is written in a way this cannot change."
+                + " Please edit it by hand.");
+    }
+
     /**
-     * Replaces the one line {@code commands: [...]} of {@code rewards.default}
-     * with the given commands, written as a flow list on that single line.
+     * Changes the commands of {@code rewards.default} starting from what the file
+     * says, so an edit made by hand since the last reload is not overwritten.
      */
-    public static String setDefaultRewardCommands(String config, java.util.List<String> commands) {
+    public static String editDefaultRewardCommands(String config, UnaryOperator<List<String>> edit) {
+        List<String> commands = new ArrayList<>(
+                ConfigLoader.parse(Yaml.read(new StringReader(config))).defaultReward().commands());
+        return setDefaultRewardCommands(config, edit.apply(commands));
+    }
+
+    /**
+     * Replaces {@code commands} of {@code rewards.default}, whether it is a flow
+     * list or a block list, with a flow list on a single line.
+     */
+    public static String setDefaultRewardCommands(String config, List<String> commands) {
         String[] lines = config.split("\n", -1);
         int rewards = blockStart(lines, Pattern.compile("^rewards:\\s*(#.*)?$"));
         if (rewards < 0) {
-            return config;
+            throw unknownLayout("rewards");
         }
         int def = -1;
         for (int index = rewards + 1; index < lines.length && inBlock(lines[index]); index++) {
@@ -179,11 +222,11 @@ public final class ConfigFile {
             }
         }
         if (def < 0) {
-            return config;
+            throw unknownLayout("rewards.default");
         }
         StringBuilder list = new StringBuilder("[");
         for (int index = 0; index < commands.size(); index++) {
-            list.append(index == 0 ? "" : ", ").append(quoted(commands.get(index)));
+            list.append(index == 0 ? "" : ", ").append(singleQuoted(commands.get(index)));
         }
         list.append(']');
         for (int index = def + 1; index < lines.length; index++) {
@@ -193,24 +236,51 @@ public final class ConfigFile {
             }
             if (text.matches("^\\s{4}commands:.*$")) {
                 lines[index] = "    commands: " + list + ending(lines[index]);
-                return String.join("\n", lines);
+                return String.join("\n", withoutOldValue(lines, index + 1));
             }
         }
         lines[def] = lines[def] + "\n    commands: " + list;
         return String.join("\n", lines);
     }
 
-    // Values can come from the site API; a quote or line break could inject YAML keys.
-    static String quoted(String value) {
-        for (int index = 0; index < value.length(); index++) {
-            char c = value.charAt(index);
-            if (c == '"' || c == '\\' || Character.isISOControl(c) || Character.isSurrogate(c)
-                    || c == '\u2028' || c == '\u2029') {
-                throw new IllegalArgumentException("refusing to write a value with a quote, a backslash"
-                        + " or a control character into config.yml");
+    /** Drops the lines from {@code from} on that belong to the value of a key indented by four spaces. */
+    private static List<String> withoutOldValue(String[] lines, int from) {
+        List<String> kept = new ArrayList<>(Arrays.asList(lines).subList(0, from));
+        int index = from;
+        for (; index < lines.length; index++) {
+            String text = strip(lines[index]);
+            boolean comment = text.isBlank() || text.trim().startsWith("#");
+            if (!comment && !text.matches("^ {5,}.*$|^ {4}[-\\]].*$")) {
+                break;
+            }
+            if (comment) {
+                kept.add(lines[index]);
             }
         }
+        kept.addAll(Arrays.asList(lines).subList(index, lines.length));
+        return kept;
+    }
+
+    // Values can come from the site API; a quote or line break could inject YAML keys.
+    static String quoted(String value) {
+        if (value.indexOf('"') >= 0 || value.indexOf('\\') >= 0 || unwritable(value)) {
+            throw new IllegalArgumentException("refusing to write a value with a quote, a backslash"
+                    + " or a control character into config.yml");
+        }
         return '"' + value + '"';
+    }
+
+    // Commands such as tellraw need double quotes and backslashes, which mean nothing in single quotes.
+    private static String singleQuoted(String value) {
+        if (unwritable(value)) {
+            throw new IllegalArgumentException("refusing to write a control character into config.yml");
+        }
+        return "'" + value.replace("'", "''") + "'";
+    }
+
+    private static boolean unwritable(String value) {
+        return value.chars().anyMatch(c -> Character.isISOControl(c) || Character.isSurrogate((char) c)
+                || c == '\u2028' || c == '\u2029');
     }
 
     private static int blockStart(String[] lines, Pattern head) {

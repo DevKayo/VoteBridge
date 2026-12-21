@@ -43,6 +43,7 @@ public final class VoteBridgePlugin extends JavaPlugin {
     private VoteService service;
     private VoteMenus menus;
     private AdminGui adminGui;
+    private MenuListener menuListener;
     private VotifierIntake votifier;
     private boolean nuVotifierUsable;
     private Platform.Cancellable poller;
@@ -78,6 +79,8 @@ public final class VoteBridgePlugin extends JavaPlugin {
         menus.load();
         adminGui = new AdminGui(this, platform.scheduling());
 
+        menuListener = new MenuListener(menus, adminGui);
+
         registerListeners();
         registerCommands();
         registerPlaceholders();
@@ -94,6 +97,7 @@ public final class VoteBridgePlugin extends JavaPlugin {
         if (votifier == null) {
             return;
         }
+        service.holdRewards();
         votifier.stop();
         cancel(poller);
         cancel(flusher);
@@ -104,6 +108,10 @@ public final class VoteBridgePlugin extends JavaPlugin {
         saver = null;
         reminders = null;
         flush();
+        // Folia has no /reload, and there a window may only be closed from the player's own region.
+        if (menuListener != null && !Scheduling.isFolia()) {
+            menuListener.closeAll();
+        }
     }
 
     VoteService service() {
@@ -122,6 +130,10 @@ public final class VoteBridgePlugin extends JavaPlugin {
         return votifier.statusFields();
     }
 
+    VotifierMode votifierMode() {
+        return votifier.activeMode();
+    }
+
     boolean nuVotifierActive() {
         return votifier.activeMode() == VotifierMode.NUVOTIFIER;
     }
@@ -137,6 +149,7 @@ public final class VoteBridgePlugin extends JavaPlugin {
         if (config == null) {
             return false;
         }
+        boolean repaired = service.config().isFallback();
         service.config(config);
         votifier.restart(config.votifier(), nuVotifierUsable, config.debug(), () -> service);
         cancel(poller);
@@ -144,7 +157,19 @@ public final class VoteBridgePlugin extends JavaPlugin {
         startPoller();
         startSiteIntro();
         logSummary();
+        if (repaired) {
+            payQueued();
+        }
         return true;
+    }
+
+    // Votes of players who are online were queued too while config.yml could not be read.
+    private void payQueued() {
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            if (store.queueSize(player.getName()) > 0) {
+                platform.scheduling().forPlayer(player, () -> VoteCommand.claim(service, player), 0L);
+            }
+        }
     }
 
     private PluginConfig readConfig() {
@@ -163,7 +188,7 @@ public final class VoteBridgePlugin extends JavaPlugin {
 
     private void registerListeners() {
         getServer().getPluginManager().registerEvents(new JoinListener(platform.scheduling(), service), this);
-        getServer().getPluginManager().registerEvents(new MenuListener(menus), this);
+        getServer().getPluginManager().registerEvents(menuListener, this);
         getServer().getPluginManager().registerEvents(new AdminChatListener(adminGui, platform.scheduling()), this);
         VoteReminder reminder = new VoteReminder(platform.scheduling(), service);
         getServer().getPluginManager().registerEvents(reminder, this);
@@ -175,7 +200,7 @@ public final class VoteBridgePlugin extends JavaPlugin {
                 platform, service::config, () -> service, configFile());
         Bukkit.getMessenger().registerOutgoingPluginChannel(this, ProxyVoteMessage.CHANNEL);
         Bukkit.getMessenger().registerIncomingPluginChannel(this, ProxyVoteMessage.CHANNEL,
-                new ProxyVoteListener(receiver, (player, ack) -> {
+                new ProxyVoteListener(receiver, (player, ack) -> afterSave(() -> {
                     // The proxy takes an ack from any connection to this server. Without one it
                     // sends the vote again, possibly to the server the voter moved on to.
                     Player via = player != null && player.isOnline() ? player
@@ -183,7 +208,22 @@ public final class VoteBridgePlugin extends JavaPlugin {
                     if (via != null) {
                         via.sendPluginMessage(this, ProxyVoteMessage.CHANNEL, ack);
                     }
-                }));
+                })));
+    }
+
+    // The proxy forgets a vote once it is confirmed, so it has to be on the disk here first. A failed
+    // save is confirmed all the same: the vote is in memory and a resend would not help.
+    private void afterSave(Runnable confirm) {
+        platform.async(() -> {
+            try {
+                store.flush();
+            } catch (IOException reported) {
+                // the regular save logs it and tries again
+            }
+            if (isEnabled()) {
+                platform.sync(confirm);
+            }
+        });
     }
 
     private void registerCommands() {

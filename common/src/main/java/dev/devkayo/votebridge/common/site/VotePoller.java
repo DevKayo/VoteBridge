@@ -108,6 +108,8 @@ public final class VotePoller implements Runnable {
 
     private void claim(String player) {
         try {
+            // The site forgets a claimed vote, so it has to be on the disk here first.
+            store.persist();
             api.claim(player);
             claimFailureLogged = false;
         } catch (IOException | RuntimeException error) {
