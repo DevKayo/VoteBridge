@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Troubleshooting guide
+    url: https://github.com/DevKayo/VoteBridge/blob/main/docs/TROUBLESHOOTING.md
+    about: Votes not arriving or rewards missing? Most cases are covered here.
+  - name: Security problem
+    url: https://github.com/DevKayo/VoteBridge/blob/main/SECURITY.md
+    about: Please report security problems in private, not as an issue.

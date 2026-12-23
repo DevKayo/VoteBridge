@@ -1,6 +1,9 @@
 <p align="center"><img src="assets/banner.png" alt="VoteBridge" width="100%"></p>
 
 <p align="center">
+  <a href="https://github.com/DevKayo/VoteBridge/releases/latest"><img src="https://img.shields.io/github/v/release/DevKayo/VoteBridge" alt="Latest release"></a>
+  <a href="https://github.com/DevKayo/VoteBridge/releases"><img src="https://img.shields.io/github/downloads/DevKayo/VoteBridge/total" alt="Downloads"></a>
+  <a href="https://github.com/DevKayo/VoteBridge/actions/workflows/build.yml"><img src="https://github.com/DevKayo/VoteBridge/actions/workflows/build.yml/badge.svg?branch=main" alt="Build status"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Java-17%2B-orange.svg" alt="Java 17+">
 </p>
@@ -8,8 +11,9 @@
 # VoteBridge
 
 A vote reward plugin for Spigot, Paper, Velocity and BungeeCord. It speaks the
-Votifier protocol itself, so one jar is the whole installation, and it works
-with every vote site that sends Votifier votes.
+Votifier protocol itself and works with every vote site that sends Votifier
+votes. A single server needs one jar, a proxy network needs the proxy jar and
+the server jar.
 
 If your server is listed on [MinecraftVote.net](https://minecraftvote.net), a
 plugin key additionally fills in your vote link and recovers votes cast while
@@ -245,7 +249,7 @@ Requires JDK 21+ and Maven. The finished jars run on Java 17+.
 
 ```bash
 git clone https://github.com/DevKayo/VoteBridge.git
-cd votebridge-plugin
+cd VoteBridge
 mvn package
 ```
 
@@ -266,6 +270,10 @@ Bug reports and questions go to
 your server and proxy software with versions, the plugin version, the output of
 `/vb votifier` and the relevant console lines. Never post your token,
 secret or keys.
+
+Found a security problem? Please do not open a public issue, see
+[SECURITY.md](SECURITY.md). Want to change something in the code? See
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

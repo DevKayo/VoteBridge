@@ -1,0 +1,56 @@
+name: Bug report
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Never post your Votifier token, `proxy.secret`, `site.key` or `rsa/private.key`.
+        Check console lines for them before you paste.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happens?
+      description: What did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: VoteBridge version
+      placeholder: 1.3.2
+    validations:
+      required: true
+  - type: input
+    id: server
+    attributes:
+      label: Server software and version
+      placeholder: Paper 1.21.4
+    validations:
+      required: true
+  - type: input
+    id: proxy
+    attributes:
+      label: Proxy software and version
+      description: Leave empty if you do not use a proxy.
+      placeholder: Velocity 3.4.0
+  - type: textarea
+    id: votifier
+    attributes:
+      label: Output of /vb votifier
+      render: text
+  - type: textarea
+    id: log
+    attributes:
+      label: Console lines
+      description: Errors and warnings from VoteBridge around the time of the problem.
+      render: text
